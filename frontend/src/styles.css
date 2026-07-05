@@ -1091,6 +1091,18 @@ button.danger {
   margin-top: 10px;
 }
 
+.sub-head {
+  margin-top: 16px;
+}
+
+.sub-head p {
+  margin-top: 4px;
+}
+
+.candidate-table-wrap {
+  margin-bottom: 16px;
+}
+
 @media (max-width: 900px) {
   main {
     padding: 16px;

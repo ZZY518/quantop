@@ -26,10 +26,12 @@ from app.services.v1_query_service import (
     list_assets,
     list_bars,
     list_factor_series,
+    list_hot_trend_candidates,
     list_jobs,
     list_quotes,
     list_score_rank,
     list_signals,
+    ma5_pullback_backtest,
 )
 from app.services.v1_legacy_bridge_service import run_listing_history_to_v1, run_rebuild_to_v1, run_sync_to_v1
 from app.services.hot_rank_service import hot_rank
@@ -124,6 +126,37 @@ def get_factor_score_rank(
     db: Session = Depends(get_db),
 ):
     return list_score_rank(db, period=period, trade_date=None, score_version="v1", limit=limit)
+
+
+@router.get("/market/hot-trend-candidates")
+def get_hot_trend_candidates(
+    amount_limit: int = Query(default=100, ge=1, le=500),
+    hot_limit: int = Query(default=100, ge=1, le=200),
+    db: Session = Depends(get_db),
+):
+    try:
+        return list_hot_trend_candidates(db, amount_limit=amount_limit, hot_limit=hot_limit)
+    except DataSourceUnavailable as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/market/ma5-pullback-backtest")
+def get_ma5_pullback_backtest(
+    amount_limit: int = Query(default=100, ge=1, le=500),
+    hot_limit: int = Query(default=100, ge=1, le=200),
+    hold_days: int = Query(default=5, ge=1, le=20),
+    recent_limit: int = Query(default=50, ge=1, le=200),
+    lookback_days: int = Query(default=500, ge=60, le=3000),
+    db: Session = Depends(get_db),
+):
+    return ma5_pullback_backtest(
+        db,
+        amount_limit=amount_limit,
+        hot_limit=hot_limit,
+        hold_days=hold_days,
+        recent_limit=recent_limit,
+        lookback_days=lookback_days,
+    )
 
 
 @router.get("/market/hot-rank")

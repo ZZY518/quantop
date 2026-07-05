@@ -4,6 +4,7 @@ from datetime import date
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
+from app.services.hot_rank_service import hot_rank
 from app.models.v1 import (
     Asset,
     BacktestEquity,
@@ -110,6 +111,223 @@ def list_score_rank(
     return [{**_model_dict(score), "name": name} for score, name in rows]
 
 
+def list_hot_trend_candidates(db: Session, amount_limit: int = 100, hot_limit: int = 100) -> list[dict]:
+    trade_date = db.scalar(select(func.max(MarketBar.trade_date)).where(MarketBar.period == "1d", MarketBar.adjust == "qfq"))
+    if trade_date is None:
+        return []
+
+    amount_rows = db.execute(
+        select(MarketBar, Asset.name)
+        .join(Asset, Asset.symbol == MarketBar.symbol, isouter=True)
+        .where(MarketBar.trade_date == trade_date, MarketBar.period == "1d", MarketBar.adjust == "qfq")
+        .order_by(desc(MarketBar.amount), MarketBar.symbol)
+        .limit(amount_limit)
+    ).all()
+    if not amount_rows:
+        return []
+
+    amount_rank = {bar.symbol: index for index, (bar, _) in enumerate(amount_rows, start=1)}
+    amount_by_symbol = {bar.symbol: (bar, name) for bar, name in amount_rows}
+    hot_rows = hot_rank(hot_limit, db=db)
+    hot_by_symbol = {row["symbol"]: row for row in hot_rows}
+    symbols = [symbol for symbol in amount_rank if symbol in hot_by_symbol]
+    if not symbols:
+        return []
+
+    factor_rows = db.scalars(
+        select(FactorValue).where(
+            FactorValue.symbol.in_(symbols),
+            FactorValue.period == "1d",
+            FactorValue.trade_date == trade_date,
+            FactorValue.factor_set == "core",
+            FactorValue.factor_version == "v1",
+        )
+    ).all()
+    factors_by_symbol = {row.symbol: json.loads(row.values_json) for row in factor_rows}
+    scores = db.scalars(
+        select(ScoreSnapshot).where(
+            ScoreSnapshot.symbol.in_(symbols),
+            ScoreSnapshot.period == "1d",
+            ScoreSnapshot.trade_date == trade_date,
+            ScoreSnapshot.score_version == "v1",
+        )
+    ).all()
+    scores_by_symbol = {row.symbol: row for row in scores}
+
+    result = []
+    for symbol in symbols:
+        bar, name = amount_by_symbol[symbol]
+        values = factors_by_symbol.get(symbol, {})
+        ma5 = values.get("ma5")
+        ma10 = values.get("ma10")
+        ma20 = values.get("ma20")
+        ma60 = values.get("ma60")
+        ma20_slope = values.get("ma20_slope")
+        ma60_slope = values.get("ma60_slope")
+        if None in (ma5, ma10, ma20, ma60, ma20_slope, ma60_slope):
+            continue
+        ma5_spread = float(ma5) / float(ma20) - 1 if float(ma20) else None
+        ma20_spread = float(ma20) / float(ma60) - 1 if float(ma60) else None
+        if ma5_spread is None or ma20_spread is None:
+            continue
+        if not (
+            float(bar.close) > float(ma20)
+            and float(ma5) > float(ma20)
+            and float(ma10) > float(ma20)
+            and float(ma20) > float(ma60)
+            and float(ma20_slope) > 0
+            and float(ma60_slope) >= -0.005
+            and ma5_spread > 0.01
+            and ma20_spread > 0.02
+        ):
+            continue
+
+        hot = hot_by_symbol[symbol]
+        score = scores_by_symbol.get(symbol)
+        result.append(
+            {
+                "symbol": symbol,
+                "name": name or hot.get("name"),
+                "trade_date": trade_date,
+                "amount_rank": amount_rank[symbol],
+                "hot_rank": hot.get("rank"),
+                "close": bar.close,
+                "pct_chg": bar.pct_chg,
+                "amount": bar.amount,
+                "ma5": ma5,
+                "ma10": ma10,
+                "ma20": ma20,
+                "ma60": ma60,
+                "ma20_slope": ma20_slope,
+                "ma60_slope": ma60_slope,
+                "ma5_spread": ma5_spread,
+                "ma20_spread": ma20_spread,
+                "return_20d": values.get("return_20d"),
+                "score_trend": score.score_trend if score else None,
+                "total_score": score.total_score if score else None,
+                "rank_total": score.rank_total if score else None,
+            }
+        )
+    result.sort(key=lambda row: (row["hot_rank"] or 9999, row["amount_rank"], row["symbol"]))
+    return result
+
+
+def ma5_pullback_backtest(
+    db: Session,
+    amount_limit: int = 100,
+    hot_limit: int = 100,
+    hold_days: int = 5,
+    recent_limit: int = 50,
+    lookback_days: int = 500,
+) -> dict:
+    candidate_symbols = {row["symbol"] for row in list_hot_trend_candidates(db, amount_limit=amount_limit, hot_limit=hot_limit)}
+    if not candidate_symbols:
+        return _empty_ma5_backtest(amount_limit, hot_limit, hold_days, lookback_days)
+
+    trade_dates = list(
+        reversed(
+            db.scalars(
+                select(MarketBar.trade_date)
+                .where(MarketBar.period == "1d", MarketBar.adjust == "qfq")
+                .distinct()
+                .order_by(MarketBar.trade_date.desc())
+                .limit(lookback_days + hold_days)
+            ).all()
+        )
+    )
+    if not trade_dates:
+        return _empty_ma5_backtest(amount_limit, hot_limit, hold_days, lookback_days)
+
+    rows = db.execute(
+        select(MarketBar, Asset.name)
+        .join(Asset, Asset.symbol == MarketBar.symbol, isouter=True)
+        .where(
+            MarketBar.symbol.in_(candidate_symbols),
+            MarketBar.period == "1d",
+            MarketBar.adjust == "qfq",
+            MarketBar.trade_date.in_(trade_dates),
+        )
+        .order_by(MarketBar.symbol, MarketBar.trade_date)
+    ).all()
+    if not rows:
+        return _empty_ma5_backtest(amount_limit, hot_limit, hold_days, lookback_days)
+
+    factors = db.scalars(
+        select(FactorValue).where(
+            FactorValue.period == "1d",
+            FactorValue.factor_set == "core",
+            FactorValue.factor_version == "v1",
+            FactorValue.symbol.in_(candidate_symbols),
+            FactorValue.trade_date.in_(trade_dates),
+        )
+    ).all()
+    factor_by_key = {(row.symbol, row.trade_date): json.loads(row.values_json) for row in factors}
+
+    bars_by_symbol: dict[str, list[tuple[MarketBar, str | None]]] = {}
+    bars_by_date: dict[date, list[MarketBar]] = {}
+    for bar, name in rows:
+        bars_by_symbol.setdefault(bar.symbol, []).append((bar, name))
+        bars_by_date.setdefault(bar.trade_date, []).append(bar)
+
+    amount_rank: dict[tuple[str, date], int] = {}
+    for trade_date, bars in bars_by_date.items():
+        ranked = sorted(bars, key=lambda bar: (float(bar.amount or 0), bar.symbol), reverse=True)
+        for rank, bar in enumerate(ranked, start=1):
+            amount_rank[(bar.symbol, trade_date)] = rank
+
+    trades = []
+    for symbol, symbol_rows in bars_by_symbol.items():
+        for index in range(0, len(symbol_rows) - hold_days):
+            bar, name = symbol_rows[index]
+            rank = amount_rank.get((symbol, bar.trade_date))
+            if rank is None or rank > amount_limit:
+                continue
+            values = factor_by_key.get((symbol, bar.trade_date), {})
+            if not _is_loose_uptrend(bar, values):
+                continue
+            ma5 = _float_or_none(values.get("ma5"))
+            if ma5 is None or not (float(bar.low) <= ma5 <= float(bar.high)):
+                continue
+            exit_bar = symbol_rows[index + hold_days][0]
+            return_5d = float(exit_bar.close) / ma5 - 1
+            trades.append(
+                {
+                    "symbol": symbol,
+                    "name": name,
+                    "trade_date": bar.trade_date,
+                    "exit_date": exit_bar.trade_date,
+                    "amount_rank": rank,
+                    "buy_price": ma5,
+                    "exit_price": float(exit_bar.close),
+                    "return_5d": return_5d,
+                    "close": float(bar.close),
+                    "ma5": ma5,
+                    "ma20": values.get("ma20"),
+                    "ma20_slope": values.get("ma20_slope"),
+                }
+            )
+
+    if not trades:
+        return _empty_ma5_backtest(amount_limit, hot_limit, hold_days, lookback_days)
+
+    returns = [trade["return_5d"] for trade in trades]
+    recent_trades = sorted(trades, key=lambda row: (row["trade_date"], row["symbol"]), reverse=True)[:recent_limit]
+    return {
+        "hold_days": hold_days,
+        "amount_limit": amount_limit,
+        "hot_limit": hot_limit,
+        "lookback_days": lookback_days,
+        "candidate_count": len(candidate_symbols),
+        "trade_count": len(trades),
+        "win_rate": sum(1 for value in returns if value > 0) / len(returns),
+        "avg_return_5d": sum(returns) / len(returns),
+        "best_return_5d": max(returns),
+        "worst_return_5d": min(returns),
+        "latest_trade_date": max(trade["trade_date"] for trade in trades),
+        "recent_trades": recent_trades,
+    }
+
+
 def list_signals(db: Session, strategy: str, trade_date: date | None, limit: int) -> list[dict]:
     stmt = select(StrategySignal, Asset.name).join(Asset, Asset.symbol == StrategySignal.symbol, isouter=True)
     if strategy:
@@ -142,3 +360,52 @@ def list_jobs(db: Session, limit: int) -> list[Job]:
 
 def _model_dict(obj) -> dict:
     return {column.name: getattr(obj, column.name) for column in obj.__table__.columns}
+
+
+def _is_loose_uptrend(bar: MarketBar, values: dict) -> bool:
+    ma5 = _float_or_none(values.get("ma5"))
+    ma10 = _float_or_none(values.get("ma10"))
+    ma20 = _float_or_none(values.get("ma20"))
+    ma60 = _float_or_none(values.get("ma60"))
+    ma20_slope = _float_or_none(values.get("ma20_slope"))
+    ma60_slope = _float_or_none(values.get("ma60_slope"))
+    if None in (ma5, ma10, ma20, ma60, ma20_slope, ma60_slope):
+        return False
+    if ma20 == 0 or ma60 == 0:
+        return False
+    return (
+        float(bar.close) > ma20
+        and ma5 > ma20
+        and ma10 > ma20
+        and ma20 > ma60
+        and ma20_slope > 0
+        and ma60_slope >= -0.005
+        and ma5 / ma20 - 1 > 0.01
+        and ma20 / ma60 - 1 > 0.02
+    )
+
+
+def _float_or_none(value) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _empty_ma5_backtest(amount_limit: int, hot_limit: int, hold_days: int, lookback_days: int) -> dict:
+    return {
+        "hold_days": hold_days,
+        "amount_limit": amount_limit,
+        "hot_limit": hot_limit,
+        "lookback_days": lookback_days,
+        "candidate_count": 0,
+        "trade_count": 0,
+        "win_rate": None,
+        "avg_return_5d": None,
+        "best_return_5d": None,
+        "worst_return_5d": None,
+        "latest_trade_date": None,
+        "recent_trades": [],
+    }

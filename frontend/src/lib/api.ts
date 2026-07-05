@@ -119,6 +119,59 @@ export type FactorScore = {
   rank_total: number | null;
 };
 
+export type HotTrendCandidate = {
+  symbol: string;
+  name?: string;
+  trade_date: string;
+  amount_rank: number;
+  hot_rank: number | null;
+  close: number;
+  pct_chg: number | null;
+  amount: number;
+  ma5: number | null;
+  ma10: number | null;
+  ma20: number | null;
+  ma60: number | null;
+  ma20_slope: number | null;
+  ma60_slope: number | null;
+  ma5_spread: number | null;
+  ma20_spread: number | null;
+  return_20d: number | null;
+  score_trend: number | null;
+  total_score: number | null;
+  rank_total: number | null;
+};
+
+export type Ma5PullbackTrade = {
+  symbol: string;
+  name?: string;
+  trade_date: string;
+  exit_date: string;
+  amount_rank: number;
+  buy_price: number;
+  exit_price: number;
+  return_5d: number;
+  close: number;
+  ma5: number;
+  ma20: number | null;
+  ma20_slope: number | null;
+};
+
+export type Ma5PullbackBacktest = {
+  hold_days: number;
+  amount_limit: number;
+  hot_limit: number;
+  lookback_days: number;
+  candidate_count: number;
+  trade_count: number;
+  win_rate: number | null;
+  avg_return_5d: number | null;
+  best_return_5d: number | null;
+  worst_return_5d: number | null;
+  latest_trade_date: string | null;
+  recent_trades: Ma5PullbackTrade[];
+};
+
 export type DataSourceSettings = {
   current: string;
   options: string[];
