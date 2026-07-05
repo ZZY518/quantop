@@ -12,16 +12,12 @@ from app.data_sources.base import DataSourceClient
 from app.data_sources.factory import create_data_source_client
 from app.core.constants import DEFAULT_ADJUST
 from app.models.bar import DwdStockBar, OdsStockBar
-from app.models.bar_factor import FactorStockBar
 from app.models.daily import DwdStockDaily, OdsStockDaily
 from app.models.stock import StockBasic
 from app.models.sync_log import SyncTaskLog
 from app.services.bar_service import DERIVED_PERIODS, BarService
-from app.services.cross_section_service import CrossSectionService
-from app.services.factor_service import FactorService
 
 SUPPORTED_PERIODS = {"1d", "1w", "1m"}
-FACTOR_PERIODS = ("1d", "1w", "1m")
 INITIAL_DAILY_START_DATE = date(2020, 1, 1)
 MIN_LISTING_HISTORY_START_DATE = date(2010, 1, 1)
 
@@ -137,24 +133,17 @@ class SyncService:
     def rebuild_factors_and_scores(self, log: SyncTaskLog | None = None) -> SyncTaskLog:
         log = log or self._start_log("factor_score_rebuild", date.today())
         try:
-            symbols = list(self.db.scalars(select(DwdStockBar.symbol).distinct()).all())
-            progress_total = len(FACTOR_PERIODS) * 2
-            self._update_progress(log, total=progress_total, done=0, message=f"准备全量重算 {len(symbols)} 只股票的因子")
-            factor_service = FactorService(self.db)
-            total = 0
-            period_dates: dict[str, list[date]] = {}
-            for period in FACTOR_PERIODS:
-                self._update_progress(log, message=f"正在全量重算 {period} 因子")
-                total += factor_service.calculate_bar_for_symbols(symbols, period)
-                self.db.flush()
-                period_dates[period] = self._factor_dates(period)
-                self._increment_progress(log, f"{period} 因子重算完成")
+            from app.services.v1_fast_pipeline_service import run_fast_pipeline
+            from app.services.v1_legacy_bridge_service import migrate_legacy_to_v1
 
-            score_service = CrossSectionService(self.db)
-            for period in FACTOR_PERIODS:
-                self._update_progress(log, message=f"正在重算 {period} 横截面评分")
-                total += score_service.calculate_bar_scores(period, period_dates[period])
-                self._increment_progress(log, f"{period} 横截面评分完成")
+            self._update_progress(log, total=3, done=0, message="正在迁移行情数据到研究表")
+            migrated = migrate_legacy_to_v1(self.db)
+            self._increment_progress(log, "行情数据迁移完成")
+            self._update_progress(log, message="正在重算 v1 因子和评分")
+            computed = run_fast_pipeline(self.db)
+            self._increment_progress(log, "v1 因子和评分完成")
+            total = sum(int(value or 0) for value in {**migrated, **computed}.values())
+            self._increment_progress(log, "重算完成")
             self._finish_log(log, total, total, 0)
         except Exception as exc:
             self._fail_log(log, exc)
@@ -164,10 +153,12 @@ class SyncService:
     def sync_factors(self, symbol: str | None = None) -> SyncTaskLog:
         log = self._start_log("factors", date.today())
         try:
-            symbols = [symbol] if symbol else list(self.db.scalars(select(DwdStockDaily.symbol).distinct()).all())
-            factor_service = FactorService(self.db)
-            total = factor_service.calculate_daily_for_symbols(symbols)
-            total += factor_service.calculate_bar_for_symbols(symbols, "1d")
+            from app.services.v1_fast_pipeline_service import run_fast_pipeline
+            from app.services.v1_legacy_bridge_service import migrate_legacy_to_v1
+
+            migrated = migrate_legacy_to_v1(self.db)
+            computed = run_fast_pipeline(self.db)
+            total = sum(int(value or 0) for value in {**migrated, **computed}.values())
             self._finish_log(log, total, total, 0)
         except Exception as exc:
             self._fail_log(log, exc)
@@ -195,7 +186,7 @@ class SyncService:
                     symbols, period, start_date=start_date, end_date=end_date
                 )
                 self.db.flush()
-            total += FactorService(self.db).calculate_bar_for_symbols(symbols, period)
+            total += self._run_research_pipeline()
             self._finish_log(log, total, total, 0)
         except Exception as exc:
             self._fail_log(log, exc)
@@ -206,10 +197,7 @@ class SyncService:
         self._validate_period(period)
         log = self._start_log(f"bar_factors_{period}", date.today())
         try:
-            symbols = [symbol] if symbol else list(
-                self.db.scalars(select(DwdStockBar.symbol).where(DwdStockBar.period == period).distinct()).all()
-            )
-            total = FactorService(self.db).calculate_bar_for_symbols(symbols, period)
+            total = self._run_research_pipeline()
             self._finish_log(log, total, total, 0)
         except Exception as exc:
             self._fail_log(log, exc)
@@ -233,44 +221,26 @@ class SyncService:
             return 0
 
         bar_service = BarService(self.db, self.data_client.source)
-        factor_service = FactorService(self.db)
 
         total = 0
         self._update_progress(progress_log, message="正在聚合周线和月线")
         for period in DERIVED_PERIODS:
             total += bar_service.aggregate_for_symbols(symbols, period, start_date=start_date, end_date=end_date)
         self.db.flush()
-        self._increment_progress(progress_log, "正在计算日线因子")
-        total += factor_service.calculate_daily_for_symbols(symbols)
-        self._increment_progress(progress_log, "正在计算周期因子")
-        for period in FACTOR_PERIODS:
-            total += factor_service.calculate_bar_for_symbols(symbols, period)
-        self.db.flush()
-        self._increment_progress(progress_log, "正在计算横截面评分")
-        score_service = CrossSectionService(self.db)
-        for period in FACTOR_PERIODS:
-            dates = self._changed_factor_dates(symbols, period)
-            total += score_service.calculate_bar_scores(period, dates)
+        self._increment_progress(progress_log, "正在同步到研究表")
+        total += self._run_research_pipeline()
+        self._increment_progress(progress_log, "v1 因子和评分完成")
         self._increment_progress(progress_log, "同步结果写入完成")
         return total
 
-    def _changed_factor_dates(self, symbols: list[str], period: str) -> list[date]:
-        return list(
-            self.db.scalars(
-                select(FactorStockBar.trade_date)
-                .where(FactorStockBar.symbol.in_(symbols), FactorStockBar.period == period)
-                .distinct()
-            ).all()
-        )
+    def _run_research_pipeline(self) -> int:
+        from app.services.v1_fast_pipeline_service import run_fast_pipeline
+        from app.services.v1_legacy_bridge_service import migrate_legacy_to_v1
 
-    def _factor_dates(self, period: str) -> list[date]:
-        return list(
-            self.db.scalars(
-                select(FactorStockBar.trade_date)
-                .where(FactorStockBar.period == period)
-                .distinct()
-            ).all()
-        )
+        migrated = migrate_legacy_to_v1(self.db)
+        computed = run_fast_pipeline(self.db)
+        return sum(int(value or 0) for value in {**migrated, **computed}.values())
+
     def _sync_daily_for_symbols(
         self,
         symbols: list[str],

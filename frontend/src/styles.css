@@ -1005,6 +1005,92 @@ button.danger {
   white-space: nowrap;
 }
 
+.factor-explain {
+  background: #fbfcfe;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: grid;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 14px;
+}
+
+.factor-explain h2 {
+  margin-bottom: 6px;
+}
+
+.factor-explain p {
+  color: var(--muted);
+  margin: 0;
+  max-width: 920px;
+}
+
+.factor-formula {
+  align-items: center;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  border-radius: 8px;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 10px 12px;
+}
+
+.factor-formula span {
+  color: #9a3412;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.factor-formula strong {
+  color: #7c2d12;
+  font-size: 14px;
+}
+
+.factor-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.factor-grid div {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: grid;
+  gap: 5px;
+  min-height: 76px;
+  padding: 10px;
+}
+
+.factor-grid strong {
+  color: var(--text);
+}
+
+.factor-grid span,
+.factor-detail span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.factor-explain details {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.factor-explain summary {
+  color: var(--accent);
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.factor-detail {
+  display: grid;
+  gap: 6px 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 10px;
+}
+
 @media (max-width: 900px) {
   main {
     padding: 16px;
@@ -1039,6 +1125,16 @@ button.danger {
 
   .quote-strip {
     min-width: 100%;
+  }
+
+  .factor-grid,
+  .factor-detail {
+    grid-template-columns: 1fr;
+  }
+
+  .factor-formula {
+    align-items: flex-start;
+    display: grid;
   }
 }
 

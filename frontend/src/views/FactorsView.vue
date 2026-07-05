@@ -3,13 +3,52 @@
     <section class="section">
       <div class="section-head">
         <h1>因子评分排行</h1>
-        <div class="segmented">
-          <button :class="{ secondary: activeTab !== 'cross' }" @click="activeTab = 'cross'">横截面评分</button>
-          <button :class="{ secondary: activeTab !== 'legacy' }" @click="activeTab = 'legacy'">旧版评分</button>
-        </div>
       </div>
 
-      <div v-if="activeTab === 'cross'" class="table-wrap">
+      <div class="factor-explain">
+        <div>
+          <h2>当前评分逻辑</h2>
+          <p>
+            评分基于 v1 研究表的横截面排名，每个交易日、每个周期单独比较股票池内所有股票。各项分数使用
+            percent rank 转成 0-100 分，排名越靠前分数越高。
+          </p>
+        </div>
+        <div class="factor-formula">
+          <span>总分</span>
+          <strong>趋势 40% + 动量 30% + 流动性 20% + 风险 10%</strong>
+        </div>
+        <div class="factor-grid">
+          <div>
+            <strong>趋势</strong>
+            <span>20 日收益率 return_20d，越高越好</span>
+          </div>
+          <div>
+            <strong>动量</strong>
+            <span>5 日收益率 return_5d，越高越好</span>
+          </div>
+          <div>
+            <strong>流动性</strong>
+            <span>成交额相对 20 日均值 amount_ratio_20d，越高越好</span>
+          </div>
+          <div>
+            <strong>风险</strong>
+            <span>当日收益率 return_1d 反向排名，避免追当日过热</span>
+          </div>
+        </div>
+        <details>
+          <summary>因子明细</summary>
+          <div class="factor-detail">
+            <span>均线：MA5、MA10、MA20、MA60</span>
+            <span>技术指标：RSI6、RSI12、MACD、DIF、DEA</span>
+            <span>收益率：1日、5日、20日、60日、120日</span>
+            <span>波动和回撤：20日/60日波动率、60日最大回撤</span>
+            <span>趋势位置：MA20/MA60斜率、距离60日/120日高点</span>
+            <span>成交额：20日均额、当日成交额相对20日均额</span>
+          </div>
+        </details>
+      </div>
+
+      <div class="table-wrap">
         <table class="quote-table factor-score-table">
           <thead>
             <tr>
@@ -44,26 +83,18 @@
           </tbody>
         </table>
       </div>
-
-      <RankTable v-else :rows="legacyRank" mode="score" />
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import RankTable from "@/components/RankTable.vue";
-import { apiGet, type Factor, type FactorScore } from "@/lib/api";
+import { apiGet, type FactorScore } from "@/lib/api";
 
-const activeTab = ref<"cross" | "legacy">("cross");
-const legacyRank = ref<Array<Factor & { name?: string }>>([]);
 const scoreRank = ref<Array<FactorScore & { name?: string }>>([]);
 
 onMounted(async () => {
-  [scoreRank.value, legacyRank.value] = await Promise.all([
-    apiGet<Array<FactorScore & { name?: string }>>("/market/factor-scores?period=1d&limit=50"),
-    apiGet<Array<Factor & { name?: string }>>("/market/rank?rank_type=score&limit=50"),
-  ]);
+  scoreRank.value = await apiGet<Array<FactorScore & { name?: string }>>("/market/factor-scores?period=1d&limit=50");
 });
 
 function formatScore(value: number | string | null | undefined) {

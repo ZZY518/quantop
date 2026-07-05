@@ -16,6 +16,5 @@ def run_daily_sync() -> None:
         service = SyncService(db)
         service.sync_stock_basic()
         service.sync_stock_daily()
-        service.sync_factors()
     finally:
         db.close()
