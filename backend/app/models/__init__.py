@@ -4,7 +4,21 @@ from app.models.bar_factor import FactorStockBar
 from app.models.calendar import TradeCalendar
 from app.models.daily import OdsStockDaily, DwdStockDaily
 from app.models.factor import FactorStockDaily
+from app.models.factor_score import FactorScoreBar
 from app.models.sync_log import SyncTaskLog
+from app.models.v1 import (
+    Asset,
+    BacktestEquity,
+    BacktestPosition,
+    BacktestRun,
+    FactorValue,
+    Job,
+    JobEvent,
+    MarketBar,
+    RawSnapshot,
+    ScoreSnapshot,
+    StrategySignal,
+)
 
 __all__ = [
     "StockBasic",
@@ -15,5 +29,17 @@ __all__ = [
     "OdsStockDaily",
     "DwdStockDaily",
     "FactorStockDaily",
+    "FactorScoreBar",
     "SyncTaskLog",
+    "Asset",
+    "RawSnapshot",
+    "MarketBar",
+    "FactorValue",
+    "ScoreSnapshot",
+    "StrategySignal",
+    "BacktestRun",
+    "BacktestEquity",
+    "BacktestPosition",
+    "Job",
+    "JobEvent",
 ]

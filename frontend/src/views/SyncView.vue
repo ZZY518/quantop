@@ -21,6 +21,9 @@
         <button class="secondary" @click="backfillListingHistory" :disabled="isSyncBlocked">
           回补上市以来
         </button>
+        <button class="secondary" @click="rebuildFactors" :disabled="isSyncBlocked">
+          重算因子评分
+        </button>
         <button class="secondary" @click="loadLogs" :disabled="loadingLogs">
           {{ loadingLogs ? "刷新中" : "刷新日志" }}
         </button>
@@ -81,7 +84,7 @@
                 </div>
                 <span>{{ progressText(log) }}</span>
               </td>
-              <td>{{ log.start_time }}</td>
+              <td>{{ formatBeijingTime(log.start_time) }}</td>
               <td>{{ log.id === activeLogId && log.status === "running" ? "同步未完成，请等待" : log.error_message || "-" }}</td>
             </tr>
             <tr v-if="logs.length === 0">
@@ -189,6 +192,25 @@ async function backfillListingHistory() {
   }
 }
 
+async function rebuildFactors() {
+  if (isSyncBlocked.value) return;
+  running.value = true;
+  message.value = "正在启动因子和横截面评分重算";
+  error.value = "";
+  try {
+    const log = await apiPost<SyncLog>("/factors/rebuild-all");
+    activeLogId.value = log.status === "running" ? log.id : null;
+    message.value = log.status === "running" ? `重算任务已启动，日志 ID ${log.id}` : `${log.task_name} ${log.status}`;
+    await loadLogs();
+    startPolling();
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : "启动因子评分重算失败";
+    message.value = "";
+  } finally {
+    running.value = false;
+  }
+}
+
 async function clearLogs() {
   if (activeLogId.value !== null) return;
   clearingLogs.value = true;
@@ -250,6 +272,23 @@ function progressText(log: SyncLog) {
 function isFinished(log: SyncLog) {
   const status = log.status.trim().toLowerCase();
   return status === "success" || status === "partial_success";
+}
+
+function formatBeijingTime(value: string | null | undefined) {
+  if (!value) return "-";
+  const isoValue = value.includes("Z") || /[+-]\d{2}:\d{2}$/.test(value) ? value : `${value}Z`;
+  const date = new Date(isoValue);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).format(date);
 }
 
 onMounted(async () => {

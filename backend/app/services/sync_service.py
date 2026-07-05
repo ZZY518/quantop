@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 from datetime import date, datetime, timedelta
 
@@ -15,12 +16,19 @@ from app.models.daily import DwdStockDaily, OdsStockDaily
 from app.models.stock import StockBasic
 from app.models.sync_log import SyncTaskLog
 from app.services.bar_service import DERIVED_PERIODS, BarService
+from app.services.cross_section_service import CrossSectionService
 from app.services.factor_service import FactorService
 
 SUPPORTED_PERIODS = {"1d", "1w", "1m"}
 FACTOR_PERIODS = ("1d", "1w", "1m")
 INITIAL_DAILY_START_DATE = date(2020, 1, 1)
 MIN_LISTING_HISTORY_START_DATE = date(2010, 1, 1)
+
+
+@dataclass
+class DailySyncResult:
+    total_rows: int
+    changed_symbols: list[str]
 
 
 class SyncService:
@@ -57,8 +65,9 @@ class SyncService:
         log = self._start_log("stock_daily_with_indicators", end_date or date.today())
         try:
             symbols = self._resolve_symbols(symbol)
-            total = self._sync_daily_for_symbols(symbols, start_date=start_date, end_date=end_date)
-            total += self._run_indicator_pipeline(symbols, start_date=start_date, end_date=end_date)
+            sync_result = self._sync_daily_for_symbols(symbols, start_date=start_date, end_date=end_date)
+            total = sync_result.total_rows
+            total += self._run_indicator_pipeline(sync_result.changed_symbols, start_date=start_date, end_date=end_date)
             self._finish_log(log, total, total, 0)
         except Exception as exc:
             self._fail_log(log, exc)
@@ -81,16 +90,17 @@ class SyncService:
                 self.db.merge(StockBasic(**stock))
             self.db.flush()
             symbols = [stock["symbol"] for stock in top_stocks]
-            progress_total = len(symbols) + 3
+            progress_total = len(symbols) + 5
             self._update_progress(log, total=progress_total, done=0, message=f"已选出 {len(symbols)} 只股票")
-            total = self._sync_daily_for_symbols(
+            sync_result = self._sync_daily_for_symbols(
                 symbols,
                 start_date=start_date,
                 end_date=end_date,
                 progress_log=log,
             )
+            total = sync_result.total_rows
             total += self._run_indicator_pipeline(
-                symbols,
+                sync_result.changed_symbols,
                 start_date=start_date,
                 end_date=end_date,
                 progress_log=log,
@@ -113,9 +123,37 @@ class SyncService:
             self.db.flush()
 
             symbols = sorted(existing_symbols)
-            self._update_progress(log, total=len(symbols) + 3, done=0, message=f"准备回补 {len(symbols)} 只股票")
-            total = self._sync_daily_for_symbols(symbols, progress_log=log)
-            total += self._run_indicator_pipeline(symbols, progress_log=log)
+            self._update_progress(log, total=len(symbols) + 5, done=0, message=f"准备回补 {len(symbols)} 只股票")
+            sync_result = self._sync_daily_for_symbols(symbols, progress_log=log)
+            total = sync_result.total_rows
+            total += self._run_indicator_pipeline(sync_result.changed_symbols, progress_log=log)
+            self._finish_log(log, total, total, 0)
+        except Exception as exc:
+            self._fail_log(log, exc)
+            raise
+        return log
+
+    def rebuild_factors_and_scores(self, log: SyncTaskLog | None = None) -> SyncTaskLog:
+        log = log or self._start_log("factor_score_rebuild", date.today())
+        try:
+            symbols = list(self.db.scalars(select(DwdStockBar.symbol).distinct()).all())
+            progress_total = len(FACTOR_PERIODS) * 2
+            self._update_progress(log, total=progress_total, done=0, message=f"准备全量重算 {len(symbols)} 只股票的因子")
+            factor_service = FactorService(self.db)
+            total = 0
+            period_dates: dict[str, list[date]] = {}
+            for period in FACTOR_PERIODS:
+                self._update_progress(log, message=f"正在全量重算 {period} 因子")
+                total += factor_service.calculate_bar_for_symbols(symbols, period)
+                self.db.flush()
+                period_dates[period] = self._factor_dates(period)
+                self._increment_progress(log, f"{period} 因子重算完成")
+
+            score_service = CrossSectionService(self.db)
+            for period in FACTOR_PERIODS:
+                self._update_progress(log, message=f"正在重算 {period} 横截面评分")
+                total += score_service.calculate_bar_scores(period, period_dates[period])
+                self._increment_progress(log, f"{period} 横截面评分完成")
             self._finish_log(log, total, total, 0)
         except Exception as exc:
             self._fail_log(log, exc)
@@ -148,7 +186,9 @@ class SyncService:
         try:
             symbols = self._resolve_symbols(symbol)
             if period == "1d":
-                total = self._sync_daily_for_symbols(symbols, start_date=start_date, end_date=end_date)
+                sync_result = self._sync_daily_for_symbols(symbols, start_date=start_date, end_date=end_date)
+                symbols = sync_result.changed_symbols
+                total = sync_result.total_rows
             else:
                 total = BarService(self.db, client.source).aggregate_for_symbols(
                     symbols, period, start_date=start_date, end_date=end_date
@@ -182,6 +222,15 @@ class SyncService:
         end_date: date | None = None,
         progress_log: SyncTaskLog | None = None,
     ) -> int:
+        if not symbols:
+            self._update_progress(progress_log, message="没有新增数据，跳过指标计算")
+            self._increment_progress(progress_log, "没有新增数据")
+            self._increment_progress(progress_log, "没有新增数据")
+            self._increment_progress(progress_log, "没有新增数据")
+            self._increment_progress(progress_log, "没有新增数据")
+            self._increment_progress(progress_log, "没有新增数据")
+            return 0
+
         bar_service = BarService(self.db, self.data_client.source)
         factor_service = FactorService(self.db)
 
@@ -195,17 +244,41 @@ class SyncService:
         self._increment_progress(progress_log, "正在计算周期因子")
         for period in FACTOR_PERIODS:
             total += factor_service.calculate_bar_for_symbols(symbols, period)
+        self.db.flush()
+        self._increment_progress(progress_log, "正在计算横截面评分")
+        score_service = CrossSectionService(self.db)
+        for period in FACTOR_PERIODS:
+            dates = self._changed_factor_dates(symbols, period)
+            total += score_service.calculate_bar_scores(period, dates)
         self._increment_progress(progress_log, "同步结果写入完成")
         return total
 
+    def _changed_factor_dates(self, symbols: list[str], period: str) -> list[date]:
+        return list(
+            self.db.scalars(
+                select(FactorStockBar.trade_date)
+                .where(FactorStockBar.symbol.in_(symbols), FactorStockBar.period == period)
+                .distinct()
+            ).all()
+        )
+
+    def _factor_dates(self, period: str) -> list[date]:
+        return list(
+            self.db.scalars(
+                select(FactorStockBar.trade_date)
+                .where(FactorStockBar.period == period)
+                .distinct()
+            ).all()
+        )
     def _sync_daily_for_symbols(
         self,
         symbols: list[str],
         start_date: date | None = None,
         end_date: date | None = None,
         progress_log: SyncTaskLog | None = None,
-    ) -> int:
+    ) -> DailySyncResult:
         total = 0
+        changed_symbols: list[str] = []
         for index, symbol in enumerate(symbols, start=1):
             should_skip, effective_start, effective_end = self._resolve_daily_sync_range(
                 symbol,
@@ -223,6 +296,8 @@ class SyncService:
             )
             rows = self.data_client.get_stock_daily(symbol, start_date=effective_start, end_date=effective_end)
             total += len(rows)
+            if rows:
+                changed_symbols.append(symbol)
             for row in rows:
                 self._insert_ods_daily_once(row)
                 self._insert_ods_bar_once(row, "1d", "stock_bar")
@@ -230,7 +305,7 @@ class SyncService:
                 self.db.merge(DwdStockBar(**row, period="1d", source=self.data_client.source))
             self._increment_progress(progress_log, f"{symbol} 日线同步完成")
         self.db.flush()
-        return total
+        return DailySyncResult(total_rows=total, changed_symbols=changed_symbols)
 
     def _resolve_daily_sync_range(
         self,
@@ -386,3 +461,4 @@ class SyncService:
             return
         next_done = min((log.progress_done or 0) + 1, log.progress_total or 0)
         self._update_progress(log, done=next_done, message=message)
+

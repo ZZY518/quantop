@@ -205,11 +205,42 @@ nav a.router-link-active {
   grid-template-columns: repeat(4, minmax(120px, 1fr));
 }
 
+.market-header-section {
+  padding: 9px 12px;
+}
+
+.market-header-section .section-head {
+  margin-bottom: 7px;
+}
+
+.market-header-section h1 {
+  font-size: 18px;
+  margin-bottom: 3px;
+}
+
+.market-header-section p {
+  font-size: 12px;
+  margin: 0;
+}
+
+.market-header-section button {
+  height: 30px;
+  padding: 0 10px;
+}
+
+.market-header-section .market-summary {
+  gap: 6px;
+}
+
 .market-summary div {
   background: #f9fafb;
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 12px;
+}
+
+.market-header-section .market-summary div {
+  padding: 6px 8px;
 }
 
 .market-summary span {
@@ -218,10 +249,19 @@ nav a.router-link-active {
   font-size: 13px;
 }
 
+.market-header-section .market-summary span {
+  font-size: 11px;
+}
+
 .market-summary strong {
   display: block;
   font-size: 24px;
   margin-top: 6px;
+}
+
+.market-header-section .market-summary strong {
+  font-size: 18px;
+  margin-top: 3px;
 }
 
 .table-wrap {
@@ -250,6 +290,12 @@ th {
 .quote-table .num {
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+.quote-table th {
+  font-size: 12px;
+  padding-bottom: 7px;
+  padding-top: 7px;
 }
 
 .quote-table th:nth-child(n + 4) {
@@ -306,6 +352,10 @@ th {
 .hot-rank-time {
   padding-left: 14px;
   white-space: nowrap;
+}
+
+.factor-score-table {
+  min-width: 900px;
 }
 
 .up {

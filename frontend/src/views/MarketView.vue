@@ -1,6 +1,6 @@
 <template>
   <div class="page">
-    <section class="section">
+    <section class="section market-header-section">
       <div class="section-head">
         <div>
           <h1>市场行情</h1>

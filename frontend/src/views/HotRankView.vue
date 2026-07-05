@@ -1,6 +1,6 @@
 <template>
   <div class="page">
-    <section class="section">
+    <section class="section market-header-section">
       <div class="section-head">
         <div>
           <h1>东方财富人气榜</h1>

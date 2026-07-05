@@ -7,9 +7,12 @@ from app.models.daily import DwdStockDaily
 from app.models.bar import DwdStockBar
 from app.models.bar_factor import FactorStockBar
 from app.models.factor import FactorStockDaily
+from app.models.factor_score import FactorScoreBar
 from app.models.stock import StockBasic
 from app.models.sync_log import SyncTaskLog
 from app.core.constants import DEFAULT_ADJUST
+from app.factors.calculator import FACTOR_VERSION
+from app.services.cross_section_service import SCORE_VERSION
 
 
 def latest_factor_subquery(db: Session):
@@ -65,6 +68,30 @@ def factor_rank(db: Session, limit: int = 20) -> list[dict]:
     return [{"name": name, **to_dict(factor)} for factor, name in rows]
 
 
+def factor_score_rank(db: Session, period: str = "1d", limit: int = 50) -> list[dict]:
+    latest_trade_date = db.scalar(
+        select(func.max(FactorScoreBar.trade_date)).where(
+            FactorScoreBar.period == period,
+            FactorScoreBar.score_version == SCORE_VERSION,
+        )
+    )
+    if latest_trade_date is None:
+        return []
+
+    rows = db.execute(
+        select(FactorScoreBar, StockBasic.name)
+        .join(StockBasic, StockBasic.symbol == FactorScoreBar.symbol, isouter=True)
+        .where(
+            FactorScoreBar.period == period,
+            FactorScoreBar.score_version == SCORE_VERSION,
+            FactorScoreBar.trade_date == latest_trade_date,
+        )
+        .order_by(FactorScoreBar.rank_total.asc(), desc(FactorScoreBar.total_score), FactorScoreBar.symbol)
+        .limit(limit)
+    ).all()
+    return [{"name": name, **to_dict(score)} for score, name in rows]
+
+
 def to_dict(obj) -> dict:
     data = {}
     for column in obj.__table__.columns:
@@ -106,7 +133,7 @@ def stock_chart_bars(db: Session, symbol: str, period: str, limit: int = 240) ->
             FactorStockBar.trade_date.in_([bar.trade_date for bar in bars]),
         )
     ).all()
-    factor_by_date = {row.trade_date: row for row in factor_rows}
+    factor_by_date = preferred_factor_by_date(factor_rows)
     result = []
     for bar in bars:
         factor = factor_by_date.get(bar.trade_date)
@@ -132,3 +159,17 @@ def stock_chart_bars(db: Session, symbol: str, period: str, limit: int = 240) ->
             }
         )
     return result
+
+
+def preferred_factor_by_date(rows: list[FactorStockBar]) -> dict:
+    result = {}
+    for row in rows:
+        current = result.get(row.trade_date)
+        if current is None or _factor_version_priority(row.factor_version) > _factor_version_priority(current.factor_version):
+            result[row.trade_date] = row
+    return result
+
+
+def _factor_version_priority(version: str) -> tuple[int, str]:
+    return (1 if version == FACTOR_VERSION else 0, version)
+

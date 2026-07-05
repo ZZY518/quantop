@@ -3,8 +3,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router
 from app.core.config import get_settings
-from app.core.database import SessionLocal, init_db
+from app.core.database import SessionLocal
 from app.models.sync_log import SyncTaskLog
+from app.models.v1 import Job
 
 settings = get_settings()
 
@@ -23,19 +24,25 @@ app.include_router(router, prefix=settings.api_prefix)
 
 @app.on_event("startup")
 def on_startup() -> None:
-    init_db()
-    mark_interrupted_sync_tasks()
+    mark_interrupted_tasks()
 
 
-def mark_interrupted_sync_tasks() -> None:
+def mark_interrupted_tasks() -> None:
     db = SessionLocal()
     try:
-        rows = db.query(SyncTaskLog).filter(SyncTaskLog.status == "running").all()
-        for row in rows:
+        sync_logs = db.query(SyncTaskLog).filter(SyncTaskLog.status == "running").all()
+        for row in sync_logs:
             row.status = "failed"
             row.end_time = row.end_time or row.start_time
-            row.error_message = "backend restarted before task completed"
-        if rows:
+            row.error_message = row.error_message or "backend restarted before task completed"
+            row.progress_message = row.progress_message or "interrupted"
+
+        jobs = db.query(Job).filter(Job.status == "running").all()
+        for row in jobs:
+            row.status = "failed"
+            row.error_message = row.error_message or "backend restarted before job completed"
+
+        if sync_logs or jobs:
             db.commit()
     finally:
         db.close()

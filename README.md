@@ -172,3 +172,30 @@ python backend\run.py
 ```
 
 AKShare 支持成交额榜接口，适合作为默认同步源。Baostock 主要提供历史行情，没有现成的实时成交额榜；项目会基于最近交易日股票池逐只查询日线成交额后排序，因此同步 Top N 会比 AKShare 慢。
+## Local research workflow
+
+The API is mounted at `http://127.0.0.1:8000/api`.
+
+Initialize or upgrade the local database:
+
+```powershell
+python scripts\init_db.py
+```
+
+Move already-downloaded data into the research tables:
+
+```powershell
+python scripts\migrate_legacy_data_fast.py
+```
+
+Recompute the local research chain from `market_bar`:
+
+```powershell
+python scripts\run_pipeline.py
+```
+
+Start the lightweight database worker for queued jobs:
+
+```powershell
+python scripts\run_worker.py
+```

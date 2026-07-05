@@ -1,126 +1,381 @@
 from datetime import date, datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
-from sqlalchemy import delete, select
+from sqlalchemy import delete, desc, select
 from sqlalchemy.orm import Session
 
-from app.core.database import SessionLocal
-from app.core.database import get_db
-from app.core.constants import DEFAULT_ADJUST
+from app.core.database import SessionLocal, get_db
 from app.core.runtime_state import SUPPORTED_DATA_SOURCES, get_data_source, set_data_source
-from app.models.bar import DwdStockBar
-from app.models.bar_factor import FactorStockBar
-from app.models.daily import DwdStockDaily
-from app.models.factor import FactorStockDaily
-from app.models.stock import StockBasic
 from app.models.sync_log import SyncTaskLog
-from app.schemas.bar import DwdStockBarRead, FactorStockBarRead, StockChartBarRead
-from app.schemas.hot_rank import HotRankRead
-from app.schemas.daily import DwdStockDailyRead, MarketRankRead
-from app.schemas.factor import FactorRankRead, FactorStockDailyRead
-from app.schemas.stock import StockBasicRead
-from app.schemas.sync_log import SyncTaskLogRead
-from app.data_sources.factory import DataSourceNotConfigured, DataSourceUnavailable
+from app.data_sources.factory import DataSourceUnavailable
+from app.models.v1 import Job
+from app.schemas.v1 import (
+    AssetRead,
+    BacktestRunRead,
+    FactorValueRead,
+    JobCreate,
+    JobRead,
+    MarketBarRead,
+    ScoreRankRead,
+    StrategySignalRead,
+)
+from app.services.v1_job_service import cancel_job, create_job
+from app.services.v1_query_service import (
+    get_asset,
+    get_backtest,
+    list_assets,
+    list_bars,
+    list_factor_series,
+    list_jobs,
+    list_quotes,
+    list_score_rank,
+    list_signals,
+)
+from app.services.v1_legacy_bridge_service import run_listing_history_to_v1, run_rebuild_to_v1, run_sync_to_v1
 from app.services.hot_rank_service import hot_rank
-from app.services.query_service import factor_rank, market_quotes, market_rank, recent_logs, stock_chart_bars
-from app.services.sync_service import SyncService
 
 router = APIRouter()
 
 
-@router.post("/sync/run", response_model=SyncTaskLogRead)
+@router.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@router.get("/assets", response_model=list[AssetRead])
+def assets(db: Session = Depends(get_db)):
+    return list_assets(db)
+
+
+@router.get("/stocks")
+def list_stocks(db: Session = Depends(get_db)):
+    return list_assets(db)
+
+
+@router.get("/assets/{symbol}", response_model=AssetRead)
+def asset_detail(symbol: str, db: Session = Depends(get_db)):
+    asset = get_asset(db, symbol)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="asset not found")
+    return asset
+
+
+@router.get("/stocks/{symbol}")
+def get_stock(symbol: str, db: Session = Depends(get_db)):
+    return asset_detail(symbol, db)
+
+
+@router.get("/market/bars", response_model=list[MarketBarRead])
+def market_bars(
+    symbol: str,
+    period: str = Query(default="1d", pattern="^(1d|1w|1m)$"),
+    limit: int = Query(default=240, ge=1, le=2000),
+    db: Session = Depends(get_db),
+):
+    return list_bars(db, symbol=symbol, period=period, limit=limit)
+
+
+@router.get("/stocks/{symbol}/daily", response_model=list[MarketBarRead])
+def get_stock_daily(
+    symbol: str,
+    limit: int = Query(default=120, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    return list_bars(db, symbol=symbol, period="1d", limit=limit)
+
+
+@router.get("/stocks/{symbol}/bars", response_model=list[MarketBarRead])
+def get_stock_bars(
+    symbol: str,
+    period: str = Query(default="1d", pattern="^(1d|1w|1m)$"),
+    limit: int = Query(default=240, ge=1, le=2000),
+    db: Session = Depends(get_db),
+):
+    return list_bars(db, symbol=symbol, period=period, limit=limit)
+
+
+@router.get("/market/quotes", response_model=list[MarketBarRead])
+def market_quotes(
+    trade_date: date | None = None,
+    period: str = Query(default="1d", pattern="^(1d|1w|1m)$"),
+    limit: int = Query(default=500, ge=1, le=5000),
+    db: Session = Depends(get_db),
+):
+    return list_quotes(db, trade_date=trade_date, period=period, limit=limit)
+
+
+@router.get("/market/rank")
+def get_market_rank(
+    limit: int = Query(default=20, ge=1, le=500),
+    rank_type: str = Query(default="pct_chg", pattern="^(pct_chg|score)$"),
+    db: Session = Depends(get_db),
+):
+    if rank_type == "score":
+        return list_score_rank(db, period="1d", trade_date=None, score_version="v1", limit=limit)
+    rows = list_quotes(db, trade_date=None, period="1d", limit=5000)
+    rows.sort(key=lambda row: float(row.get("pct_chg") or 0), reverse=True)
+    return rows[:limit]
+
+
+@router.get("/market/factor-scores")
+def get_factor_score_rank(
+    period: str = Query(default="1d", pattern="^(1d|1w|1m)$"),
+    limit: int = Query(default=50, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    return list_score_rank(db, period=period, trade_date=None, score_version="v1", limit=limit)
+
+
+@router.get("/market/hot-rank")
+def get_market_hot_rank(limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db)):
+    try:
+        return hot_rank(limit, db=db)
+    except DataSourceUnavailable as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/factors/series", response_model=list[FactorValueRead])
+def factor_series(
+    symbol: str,
+    period: str = Query(default="1d", pattern="^(1d|1w|1m)$"),
+    factor_set: str = "core",
+    factor_version: str = "v1",
+    limit: int = Query(default=240, ge=1, le=2000),
+    db: Session = Depends(get_db),
+):
+    return list_factor_series(db, symbol, period, factor_set, factor_version, limit)
+
+
+@router.get("/stocks/{symbol}/chart")
+def get_stock_chart(
+    symbol: str,
+    period: str = Query(default="1d", pattern="^(1d|1w|1m)$"),
+    limit: int = Query(default=240, ge=1, le=2000),
+    db: Session = Depends(get_db),
+):
+    bars = list_bars(db, symbol=symbol, period=period, limit=limit)
+    factors = list_factor_series(db, symbol=symbol, period=period, factor_set="core", factor_version="v1", limit=limit)
+    factor_by_date = {row["trade_date"]: row["values"] for row in factors}
+    result = []
+    for bar in bars:
+        values = factor_by_date.get(bar.trade_date, {})
+        result.append(
+            {
+                "symbol": bar.symbol,
+                "period": bar.period,
+                "trade_date": bar.trade_date,
+                "open": bar.open,
+                "high": bar.high,
+                "low": bar.low,
+                "close": bar.close,
+                "volume": bar.volume,
+                "amount": bar.amount,
+                "adjust": bar.adjust,
+                "ma5": values.get("ma5"),
+                "ma10": values.get("ma10"),
+                "ma20": values.get("ma20"),
+                "ma60": values.get("ma60"),
+                "macd": values.get("macd"),
+                "macd_signal": values.get("macd_signal"),
+                "macd_hist": values.get("macd_hist"),
+            }
+        )
+    return result
+
+
+@router.get("/stocks/{symbol}/bar-factors")
+def get_stock_bar_factors(
+    symbol: str,
+    period: str = Query(default="1d", pattern="^(1d|1w|1m)$"),
+    limit: int = Query(default=240, ge=1, le=2000),
+    db: Session = Depends(get_db),
+):
+    rows = list_factor_series(db, symbol=symbol, period=period, factor_set="core", factor_version="v1", limit=limit)
+    result = []
+    for row in rows:
+        values = row["values"]
+        result.append(
+            {
+                "symbol": row["symbol"],
+                "period": row["period"],
+                "trade_date": row["trade_date"],
+                "factor_version": row["factor_version"],
+                "ma5": values.get("ma5"),
+                "ma10": values.get("ma10"),
+                "ma20": values.get("ma20"),
+                "ma60": values.get("ma60"),
+                "rsi6": values.get("rsi6"),
+                "rsi12": values.get("rsi12"),
+                "macd": values.get("macd"),
+                "macd_signal": values.get("macd_signal"),
+                "macd_hist": values.get("macd_hist"),
+                "return_1d": values.get("return_1d"),
+                "return_5d": values.get("return_5d"),
+                "return_20d": values.get("return_20d"),
+                "return_60d": values.get("return_60d"),
+                "return_120d": values.get("return_120d"),
+                "volatility_20d": values.get("volatility_20d"),
+                "volatility_60d": values.get("volatility_60d"),
+                "ma20_slope": values.get("ma20_slope"),
+                "ma60_slope": values.get("ma60_slope"),
+                "high_60d_dist": values.get("high_60d_dist"),
+                "high_120d_dist": values.get("high_120d_dist"),
+                "amount_ma20": values.get("amount_ma20"),
+                "amount_ratio_20d": values.get("amount_ratio_20d"),
+                "max_drawdown_60d": values.get("max_drawdown_60d"),
+                "score_trend": values.get("score_trend"),
+                "score_momentum": values.get("score_momentum"),
+                "score_risk": values.get("score_risk"),
+                "total_score": values.get("total_score"),
+                "created_at": None,
+                "updated_at": None,
+            }
+        )
+    return result
+
+
+@router.get("/stocks/{symbol}/factors")
+def get_stock_factors(
+    symbol: str,
+    limit: int = Query(default=120, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    return get_stock_bar_factors(symbol=symbol, period="1d", limit=limit, db=db)
+
+
+@router.get("/scores/rank", response_model=list[ScoreRankRead])
+def scores_rank(
+    period: str = Query(default="1d", pattern="^(1d|1w|1m)$"),
+    trade_date: date | None = None,
+    score_version: str = "v1",
+    limit: int = Query(default=50, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    return list_score_rank(db, period=period, trade_date=trade_date, score_version=score_version, limit=limit)
+
+
+@router.get("/strategies/signals", response_model=list[StrategySignalRead])
+def strategy_signals(
+    strategy: str = "top_score",
+    trade_date: date | None = None,
+    limit: int = Query(default=100, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    return list_signals(db, strategy=strategy, trade_date=trade_date, limit=limit)
+
+
+@router.get("/backtests/{run_id}", response_model=BacktestRunRead)
+def backtest_detail(run_id: int, db: Session = Depends(get_db)):
+    run = get_backtest(db, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="backtest not found")
+    return run
+
+
+@router.post("/jobs", response_model=JobRead)
+def post_job(payload: JobCreate, db: Session = Depends(get_db)):
+    try:
+        return create_job(db, payload.type, payload.payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/jobs", response_model=list[JobRead])
+def jobs(limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db)):
+    return list_jobs(db, limit)
+
+
+@router.get("/sync/logs")
+def get_sync_logs(limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db)):
+    logs = db.scalars(select(SyncTaskLog).order_by(desc(SyncTaskLog.start_time)).limit(limit)).all()
+    return [_sync_log_to_dict(log) for log in logs]
+
+
+@router.delete("/sync/logs")
+def clear_sync_logs(db: Session = Depends(get_db)):
+    result = db.execute(delete(SyncTaskLog).where(SyncTaskLog.status != "running"))
+    db.execute(delete(Job).where(Job.status != "running"))
+    db.commit()
+    return {"deleted_count": result.rowcount or 0}
+
+
+@router.post("/sync/run")
 def run_sync(
     background_tasks: BackgroundTasks,
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
 ):
-    try:
-        running_log = db.scalars(
-            select(SyncTaskLog)
-            .where(SyncTaskLog.task_name == "stock_daily_top_amount_with_indicators", SyncTaskLog.status == "running")
-            .order_by(SyncTaskLog.start_time.desc())
-            .limit(1)
-        ).first()
-        if running_log:
-            return running_log
-
-        data_source = get_data_source()
-        if data_source == "none":
-            raise DataSourceNotConfigured("No real data source is configured. Set QUANTOP_DATA_SOURCE before syncing.")
-        log = SyncTaskLog(
-            task_name="stock_daily_top_amount_with_indicators",
-            source=data_source,
-            biz_date=date.today(),
-            status="running",
-            start_time=datetime.utcnow(),
-        )
-        db.add(log)
-        db.commit()
-        db.refresh(log)
-        background_tasks.add_task(_run_stock_daily_top_amount_sync, log.id, limit)
-        return log
-    except DataSourceNotConfigured as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except DataSourceUnavailable as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    running = db.scalars(
+        select(SyncTaskLog).where(SyncTaskLog.status == "running").order_by(desc(SyncTaskLog.start_time)).limit(1)
+    ).first()
+    if running:
+        return _sync_log_to_dict(running)
+    log = SyncTaskLog(
+        task_name="stock_daily_top_amount_with_research",
+        source=get_data_source(),
+        biz_date=date.today(),
+        status="running",
+        start_time=datetime.utcnow(),
+        progress_total=max(limit + 8, 1),
+        progress_done=0,
+        progress_message="queued",
+    )
+    db.add(log)
+    db.commit()
+    db.refresh(log)
+    background_tasks.add_task(_run_sync_background, log.id, limit)
+    return _sync_log_to_dict(log)
 
 
-@router.post("/sync/backfill-listing-history", response_model=SyncTaskLogRead)
+@router.post("/sync/backfill-listing-history")
 def run_listing_history_backfill(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
-    try:
-        running_log = db.scalars(
-            select(SyncTaskLog)
-            .where(SyncTaskLog.status == "running")
-            .order_by(SyncTaskLog.start_time.desc())
-            .limit(1)
-        ).first()
-        if running_log:
-            return running_log
-
-        data_source = get_data_source()
-        if data_source == "none":
-            raise DataSourceNotConfigured("No real data source is configured. Set QUANTOP_DATA_SOURCE before syncing.")
-        log = SyncTaskLog(
-            task_name="stock_daily_listing_history",
-            source=data_source,
-            biz_date=date.today(),
-            status="running",
-            start_time=datetime.utcnow(),
-        )
-        db.add(log)
-        db.commit()
-        db.refresh(log)
-        background_tasks.add_task(_run_listing_history_backfill, log.id)
-        return log
-    except DataSourceNotConfigured as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except DataSourceUnavailable as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    running = db.scalars(
+        select(SyncTaskLog).where(SyncTaskLog.status == "running").order_by(desc(SyncTaskLog.start_time)).limit(1)
+    ).first()
+    if running:
+        return _sync_log_to_dict(running)
+    log = SyncTaskLog(
+        task_name="stock_daily_listing_history",
+        source=get_data_source(),
+        biz_date=date.today(),
+        status="running",
+        start_time=datetime.utcnow(),
+        progress_total=1,
+        progress_done=0,
+        progress_message="queued",
+    )
+    db.add(log)
+    db.commit()
+    db.refresh(log)
+    background_tasks.add_task(_run_listing_history_background, log.id)
+    return _sync_log_to_dict(log)
 
 
-def _run_stock_daily_top_amount_sync(log_id: int, limit: int) -> None:
-    db = SessionLocal()
-    try:
-        log = db.get(SyncTaskLog, log_id)
-        if log is None:
-            return
-        SyncService(db).sync_stock_daily_top_amount(limit=limit, log=log)
-    finally:
-        db.close()
-
-
-def _run_listing_history_backfill(log_id: int) -> None:
-    db = SessionLocal()
-    try:
-        log = db.get(SyncTaskLog, log_id)
-        if log is None:
-            return
-        SyncService(db).sync_listing_history_for_existing_stocks(log=log)
-    finally:
-        db.close()
+@router.post("/factors/rebuild-all")
+def rebuild_all_factors(background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    running = db.scalars(
+        select(SyncTaskLog).where(SyncTaskLog.status == "running").order_by(desc(SyncTaskLog.start_time)).limit(1)
+    ).first()
+    if running:
+        return _sync_log_to_dict(running)
+    log = SyncTaskLog(
+        task_name="factor_score_rebuild",
+        source="local",
+        biz_date=date.today(),
+        status="running",
+        start_time=datetime.utcnow(),
+        progress_total=3,
+        progress_done=0,
+        progress_message="queued",
+    )
+    db.add(log)
+    db.commit()
+    db.refresh(log)
+    background_tasks.add_task(_run_rebuild_background, log.id)
+    return _sync_log_to_dict(log)
 
 
 @router.get("/settings/data-source")
@@ -136,127 +391,86 @@ def update_runtime_data_source(source: str = Query(..., pattern="^(akshare|baost
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/stocks", response_model=list[StockBasicRead])
-def list_stocks(db: Session = Depends(get_db)):
-    return db.scalars(select(StockBasic).order_by(StockBasic.symbol)).all()
+@router.get("/jobs/{job_id}", response_model=JobRead)
+def job_detail(job_id: int, db: Session = Depends(get_db)):
+    job = db.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    return job
 
 
-@router.get("/stocks/{symbol}", response_model=StockBasicRead)
-def get_stock(symbol: str, db: Session = Depends(get_db)):
-    stock = db.get(StockBasic, symbol)
-    if not stock:
-        raise HTTPException(status_code=404, detail="stock not found")
-    return stock
+@router.post("/jobs/{job_id}/cancel", response_model=JobRead)
+def cancel(job_id: int, db: Session = Depends(get_db)):
+    job = cancel_job(db, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    return job
 
 
-@router.get("/stocks/{symbol}/daily", response_model=list[DwdStockDailyRead])
-def get_stock_daily(
-    symbol: str,
-    limit: int = Query(default=120, ge=1, le=1000),
-    db: Session = Depends(get_db),
-):
-    rows = db.scalars(
-        select(DwdStockDaily)
-        .where(DwdStockDaily.symbol == symbol, DwdStockDaily.adjust == DEFAULT_ADJUST)
-        .order_by(DwdStockDaily.trade_date.desc())
-        .limit(limit)
-    ).all()
-    return list(reversed(rows))
+def _job_to_sync_log(job: Job) -> dict:
+    return {
+        "id": job.id,
+        "task_name": job.type,
+        "source": "local",
+        "biz_date": job.created_at.date() if job.created_at else None,
+        "status": _legacy_status(job.status),
+        "start_time": job.started_at or job.created_at,
+        "end_time": job.finished_at,
+        "total_count": job.progress_total,
+        "success_count": job.progress_done if job.status == "succeeded" else 0,
+        "fail_count": 1 if job.status == "failed" else 0,
+        "progress_total": job.progress_total,
+        "progress_done": job.progress_done,
+        "progress_message": job.progress_message,
+        "error_message": job.error_message,
+    }
 
 
-@router.get("/stocks/{symbol}/bars", response_model=list[DwdStockBarRead])
-def get_stock_bars(
-    symbol: str,
-    period: str = Query(default="1d", pattern="^(1d|1w|1m)$"),
-    limit: int = Query(default=240, ge=1, le=2000),
-    db: Session = Depends(get_db),
-):
-    rows = db.scalars(
-        select(DwdStockBar)
-        .where(DwdStockBar.symbol == symbol, DwdStockBar.period == period, DwdStockBar.adjust == DEFAULT_ADJUST)
-        .order_by(DwdStockBar.trade_date.desc())
-        .limit(limit)
-    ).all()
-    return list(reversed(rows))
+def _legacy_status(status: str) -> str:
+    if status == "succeeded":
+        return "success"
+    return status
 
 
-@router.get("/stocks/{symbol}/factors", response_model=list[FactorStockDailyRead])
-def get_stock_factors(
-    symbol: str,
-    limit: int = Query(default=120, ge=1, le=1000),
-    db: Session = Depends(get_db),
-):
-    rows = db.scalars(
-        select(FactorStockDaily)
-        .where(FactorStockDaily.symbol == symbol)
-        .order_by(FactorStockDaily.trade_date.desc())
-        .limit(limit)
-    ).all()
-    return list(reversed(rows))
+def _sync_log_to_dict(log: SyncTaskLog) -> dict:
+    return {
+        "id": log.id,
+        "task_name": log.task_name,
+        "source": log.source,
+        "biz_date": log.biz_date,
+        "status": log.status,
+        "start_time": log.start_time,
+        "end_time": log.end_time,
+        "total_count": log.total_count,
+        "success_count": log.success_count,
+        "fail_count": log.fail_count,
+        "progress_total": log.progress_total,
+        "progress_done": log.progress_done,
+        "progress_message": log.progress_message,
+        "error_message": log.error_message,
+        "created_at": log.created_at,
+    }
 
 
-@router.get("/stocks/{symbol}/bar-factors", response_model=list[FactorStockBarRead])
-def get_stock_bar_factors(
-    symbol: str,
-    period: str = Query(default="1d", pattern="^(1d|1w|1m)$"),
-    limit: int = Query(default=240, ge=1, le=2000),
-    db: Session = Depends(get_db),
-):
-    rows = db.scalars(
-        select(FactorStockBar)
-        .where(FactorStockBar.symbol == symbol, FactorStockBar.period == period)
-        .order_by(FactorStockBar.trade_date.desc())
-        .limit(limit)
-    ).all()
-    return list(reversed(rows))
-
-
-@router.get("/stocks/{symbol}/chart", response_model=list[StockChartBarRead])
-def get_stock_chart(
-    symbol: str,
-    period: str = Query(default="1d", pattern="^(1d|1w|1m)$"),
-    limit: int = Query(default=240, ge=1, le=2000),
-    db: Session = Depends(get_db),
-):
-    return stock_chart_bars(db, symbol=symbol, period=period, limit=limit)
-
-
-@router.get("/market/rank", response_model=list[MarketRankRead] | list[FactorRankRead])
-def get_market_rank(
-    limit: int = Query(default=20, ge=1, le=500),
-    rank_type: str = Query(default="pct_chg", pattern="^(pct_chg|score)$"),
-    db: Session = Depends(get_db),
-):
-    if rank_type == "score":
-        return factor_rank(db, limit)
-    return market_rank(db, limit)
-
-
-@router.get("/market/quotes", response_model=list[MarketRankRead])
-def get_market_quotes(db: Session = Depends(get_db)):
-    return market_quotes(db)
-
-
-@router.get("/market/hot-rank", response_model=list[HotRankRead])
-def get_market_hot_rank(limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db)):
+def _run_sync_background(log_id: int, limit: int) -> None:
+    db = SessionLocal()
     try:
-        return hot_rank(limit, db=db)
-    except DataSourceUnavailable as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        run_sync_to_v1(db, log_id, limit)
+    finally:
+        db.close()
 
 
-@router.get("/sync/logs", response_model=list[SyncTaskLogRead])
-def get_sync_logs(limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db)):
-    return recent_logs(db, limit)
+def _run_listing_history_background(log_id: int) -> None:
+    db = SessionLocal()
+    try:
+        run_listing_history_to_v1(db, log_id)
+    finally:
+        db.close()
 
 
-@router.delete("/sync/logs")
-def clear_sync_logs(db: Session = Depends(get_db)):
-    result = db.execute(delete(SyncTaskLog).where(SyncTaskLog.status != "running"))
-    db.commit()
-    return {"deleted_count": result.rowcount or 0}
-
-
-@router.get("/health")
-def health():
-    return {"status": "ok"}
+def _run_rebuild_background(log_id: int) -> None:
+    db = SessionLocal()
+    try:
+        run_rebuild_to_v1(db, log_id)
+    finally:
+        db.close()

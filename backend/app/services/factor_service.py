@@ -44,7 +44,20 @@ class FactorService:
         return total
 
     def _daily_to_dict(self, row: DwdStockDaily) -> dict:
-        return {"symbol": row.symbol, "trade_date": row.trade_date, "close": float(row.close)}
+        return {
+            "symbol": row.symbol,
+            "trade_date": row.trade_date,
+            "high": float(row.high),
+            "close": float(row.close),
+            "amount": float(row.amount),
+        }
 
     def _bar_to_dict(self, row: DwdStockBar) -> dict:
-        return {"symbol": row.symbol, "trade_date": row.trade_date, "close": float(row.close)}
+        return {
+            "symbol": row.symbol,
+            "trade_date": row.trade_date,
+            "high": float(row.high),
+            "close": float(row.close),
+            "amount": float(row.amount),
+        }
+

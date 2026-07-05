@@ -59,7 +59,17 @@ export type Factor = {
   return_1d: number | null;
   return_5d: number | null;
   return_20d: number | null;
+  return_60d: number | null;
+  return_120d: number | null;
   volatility_20d: number | null;
+  volatility_60d: number | null;
+  ma20_slope: number | null;
+  ma60_slope: number | null;
+  high_60d_dist: number | null;
+  high_120d_dist: number | null;
+  amount_ma20: number | null;
+  amount_ratio_20d: number | null;
+  max_drawdown_60d: number | null;
   score_trend: number | null;
   score_momentum: number | null;
   score_risk: number | null;
@@ -92,6 +102,20 @@ export type SyncLog = {
   progress_done: number;
   progress_message: string | null;
   error_message: string | null;
+};
+
+export type FactorScore = {
+  symbol: string;
+  name?: string;
+  period: string;
+  trade_date: string;
+  score_version: string;
+  score_trend: number | null;
+  score_momentum: number | null;
+  score_liquidity: number | null;
+  score_risk: number | null;
+  total_score: number | null;
+  rank_total: number | null;
 };
 
 export type DataSourceSettings = {
