@@ -13,6 +13,48 @@
     <section class="grid">
       <div class="section">
         <div class="section-head">
+          <h2>成交额 Top 10</h2>
+          <RouterLink class="text-link" to="/market">查看市场</RouterLink>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>代码</th>
+                <th>名称</th>
+                <th>涨跌幅</th>
+                <th>成交额</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in amountLeaders" :key="row.symbol">
+                <td>
+                  <RouterLink class="text-link" :to="`/stock/${row.symbol}`">{{ row.symbol }}</RouterLink>
+                </td>
+                <td>{{ row.name || "-" }}</td>
+                <td :class="valueClass(row.pct_chg)">{{ formatPct(row.pct_chg) }}</td>
+                <td>{{ formatAmount(row.amount) }}</td>
+              </tr>
+              <tr v-if="amountLeaders.length === 0">
+                <td colspan="4" class="muted">暂无行情数据，请先执行同步。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">
+          <h2>评分 Top 10</h2>
+          <RouterLink class="text-link" to="/factors">因子排行</RouterLink>
+        </div>
+        <RankTable :rows="scoreRank" mode="score" />
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="section">
+        <div class="section-head">
           <h2>涨跌分布</h2>
           <RouterLink class="text-link" to="/market">市场行情</RouterLink>
         </div>
@@ -66,48 +108,6 @@
         </div>
       </div>
     </section>
-
-    <section class="grid">
-      <div class="section">
-        <div class="section-head">
-          <h2>成交额 Top 5</h2>
-          <RouterLink class="text-link" to="/market">查看市场</RouterLink>
-        </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>代码</th>
-              <th>名称</th>
-              <th>涨跌幅</th>
-              <th>成交额</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in amountLeaders" :key="row.symbol">
-              <td>
-                <RouterLink class="text-link" :to="`/stock/${row.symbol}`">{{ row.symbol }}</RouterLink>
-              </td>
-              <td>{{ row.name || "-" }}</td>
-              <td :class="valueClass(row.pct_chg)">{{ formatPct(row.pct_chg) }}</td>
-              <td>{{ formatAmount(row.amount) }}</td>
-            </tr>
-            <tr v-if="amountLeaders.length === 0">
-              <td colspan="4" class="muted">暂无行情数据，请先执行同步。</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      </div>
-
-      <div class="section">
-        <div class="section-head">
-          <h2>评分 Top 10</h2>
-          <RouterLink class="text-link" to="/factors">因子排行</RouterLink>
-        </div>
-        <RankTable :rows="scoreRank" mode="score" />
-      </div>
-    </section>
   </div>
 </template>
 
@@ -129,7 +129,7 @@ const downCount = computed(() => quotes.value.filter((row) => Number(row.pct_chg
 const flatCount = computed(() => quotes.value.length - upCount.value - downCount.value);
 const totalAmount = computed(() => quotes.value.reduce((sum, row) => sum + Number(row.amount || 0), 0));
 const amountLeaders = computed(() =>
-  [...quotes.value].sort((a, b) => Number(b.amount ?? 0) - Number(a.amount ?? 0)).slice(0, 5),
+  [...quotes.value].sort((a, b) => Number(b.amount ?? 0) - Number(a.amount ?? 0)).slice(0, 10),
 );
 
 onMounted(async () => {

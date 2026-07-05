@@ -14,25 +14,67 @@ def hot_rank(limit: int = 100, db: Session | None = None) -> list[dict]:
     client = EastmoneyHotRankClient()
     fetched_at = datetime.now(timezone(timedelta(hours=8)))
     rows = client.get_hot_rank(limit=limit)
+    try:
+        remote_quotes = client.get_stock_quotes([row["symbol"] for row in rows])
+    except Exception:
+        remote_quotes = {}
     names: dict[str, str] = {}
     if db is not None:
         symbols = [row["symbol"] for row in rows]
         if symbols:
-            stock_rows = db.execute(select(StockBasic.symbol, StockBasic.name).where(StockBasic.symbol.in_(symbols))).all()
-            names = {symbol: name for symbol, name in stock_rows}
+            stock_rows = db.execute(
+                select(StockBasic.symbol, StockBasic.name).where(
+                    (StockBasic.symbol.in_(symbols))
+                    | (func.substr(StockBasic.symbol, 1, 6).in_([_plain_symbol(symbol) for symbol in symbols]))
+                )
+            ).all()
+            for symbol, name in stock_rows:
+                names[symbol] = name
+                names[_plain_symbol(symbol)] = name
     quote_by_symbol = _load_latest_daily_quote_map(db, [row["symbol"] for row in rows]) if db is not None else {}
     return [
         {
             **row,
-            "name": quote_by_symbol.get(row["symbol"], {}).get("name") or names.get(row["symbol"], row["name"]),
-            "latest_price": quote_by_symbol.get(row["symbol"], {}).get("latest_price"),
-            "change_amount": quote_by_symbol.get(row["symbol"], {}).get("change_amount"),
-            "pct_chg": quote_by_symbol.get(row["symbol"], {}).get("pct_chg"),
+            "name": names.get(row["symbol"])
+            or names.get(_plain_symbol(row["symbol"]))
+            or row["name"]
+            or remote_quotes.get(row["symbol"], {}).get("name")
+            or remote_quotes.get(_plain_symbol(row["symbol"]), {}).get("name")
+            or "-",
+            "has_local_stock": row["symbol"] in names
+            or _plain_symbol(row["symbol"]) in names
+            or row["symbol"] in quote_by_symbol,
+            "latest_price": _first_not_none(
+                quote_by_symbol.get(row["symbol"], {}).get("latest_price"),
+                remote_quotes.get(row["symbol"], {}).get("latest_price"),
+                remote_quotes.get(_plain_symbol(row["symbol"]), {}).get("latest_price"),
+            ),
+            "change_amount": _first_not_none(
+                quote_by_symbol.get(row["symbol"], {}).get("change_amount"),
+                remote_quotes.get(row["symbol"], {}).get("change_amount"),
+                remote_quotes.get(_plain_symbol(row["symbol"]), {}).get("change_amount"),
+            ),
+            "pct_chg": _first_not_none(
+                quote_by_symbol.get(row["symbol"], {}).get("pct_chg"),
+                remote_quotes.get(row["symbol"], {}).get("pct_chg"),
+                remote_quotes.get(_plain_symbol(row["symbol"]), {}).get("pct_chg"),
+            ),
             "source": client.source,
             "fetched_at": fetched_at,
         }
         for row in rows
     ]
+
+
+def _plain_symbol(symbol: str) -> str:
+    return str(symbol or "").split(".")[0].upper()
+
+
+def _first_not_none(*values):
+    for value in values:
+        if value is not None:
+            return value
+    return None
 
 
 def _load_latest_daily_quote_map(db: Session, symbols: list[str]) -> dict[str, dict]:

@@ -80,6 +80,7 @@ export type HotRank = {
   rank: number;
   symbol: string;
   name: string;
+  has_local_stock: boolean;
   latest_price: number | null;
   change_amount: number | null;
   pct_chg: number | null;

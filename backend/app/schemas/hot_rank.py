@@ -10,6 +10,7 @@ class HotRankRead(BaseModel):
     rank: int
     symbol: str
     name: str
+    has_local_stock: bool = True
     latest_price: Decimal | None
     change_amount: Decimal | None
     pct_chg: Decimal | None

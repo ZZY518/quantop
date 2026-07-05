@@ -44,6 +44,7 @@
               <th>排名</th>
               <th>代码</th>
               <th>名称</th>
+              <th>股票数据</th>
               <th>涨跌幅</th>
               <th>涨跌额</th>
               <th>最新价</th>
@@ -56,14 +57,19 @@
               <td>
                 <RouterLink class="text-link" :to="`/stock/${row.symbol}`">{{ row.symbol }}</RouterLink>
               </td>
-              <td>{{ row.name }}</td>
+              <td>{{ row.name || "-" }}</td>
+              <td>
+                <span :class="row.has_local_stock ? 'muted' : 'stock-data-note'">
+                  {{ row.has_local_stock ? "已同步" : "未同步" }}
+                </span>
+              </td>
               <td class="num" :class="valueClass(row.pct_chg)">{{ formatPct(row.pct_chg) }}</td>
               <td class="num" :class="valueClass(row.change_amount)">{{ formatPrice(row.change_amount) }}</td>
               <td class="num">{{ formatPrice(row.latest_price) }}</td>
               <td class="muted hot-rank-time">{{ formatTime(row.fetched_at) }}</td>
             </tr>
             <tr v-if="rows.length === 0">
-              <td colspan="7" class="muted">暂无人气榜数据，请先刷新</td>
+              <td colspan="8" class="muted">暂无人气榜数据，请先刷新</td>
             </tr>
           </tbody>
         </table>

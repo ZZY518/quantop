@@ -1,6 +1,14 @@
 <template>
   <header class="topbar">
-    <RouterLink class="brand" to="/">quantop</RouterLink>
+    <RouterLink class="brand" to="/">
+      <svg class="brand-icon" viewBox="0 0 32 32" aria-hidden="true">
+        <path class="brand-icon-shell" d="M16 3.5 27 9.8v12.4l-11 6.3-11-6.3V9.8L16 3.5Z" />
+        <path class="brand-icon-glow" d="M10 20.5 14.2 15l4.2 3.2 4.8-7" />
+        <path class="brand-icon-line" d="M9.2 21.2 14.2 15l4.2 3.2 5.4-8" />
+        <circle class="brand-icon-dot" cx="23.8" cy="10.2" r="2.2" />
+      </svg>
+      <span>quantop</span>
+    </RouterLink>
     <nav>
       <RouterLink to="/">总览</RouterLink>
       <RouterLink to="/market">市场</RouterLink>
