@@ -6,6 +6,7 @@ Create Date: 2026-07-05
 """
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy import inspect
 
 revision = "202607050001"
 down_revision = None
@@ -14,6 +15,17 @@ depends_on = None
 
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    inspector = inspect(bind)
+    if "sync_task_log" in inspector.get_table_names():
+        existing_columns = {column["name"] for column in inspector.get_columns("sync_task_log")}
+        if "progress_total" not in existing_columns:
+            op.add_column("sync_task_log", sa.Column("progress_total", sa.Integer(), nullable=False, server_default="0"))
+        if "progress_done" not in existing_columns:
+            op.add_column("sync_task_log", sa.Column("progress_done", sa.Integer(), nullable=False, server_default="0"))
+        if "progress_message" not in existing_columns:
+            op.add_column("sync_task_log", sa.Column("progress_message", sa.String(255)))
+
     op.create_table(
         "asset",
         sa.Column("symbol", sa.String(32), primary_key=True),

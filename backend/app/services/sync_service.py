@@ -12,6 +12,7 @@ from app.data_sources.base import DataSourceClient
 from app.data_sources.factory import create_data_source_client
 from app.core.constants import DEFAULT_ADJUST
 from app.models.bar import DwdStockBar, OdsStockBar
+from app.models.bar_factor import FactorStockBar
 from app.models.daily import DwdStockDaily, OdsStockDaily
 from app.models.stock import StockBasic
 from app.models.sync_log import SyncTaskLog
@@ -330,7 +331,10 @@ class SyncService:
         if end_date is None:
             if listing_start and earliest_date and listing_start < earliest_date:
                 return False, listing_start, earliest_date - timedelta(days=1)
-            return True, None, None
+            target_end = date.today()
+            if latest_date >= target_end:
+                return True, None, None
+            return False, latest_date + timedelta(days=1), target_end
 
         target_end = end_date
         if latest_date >= target_end:
