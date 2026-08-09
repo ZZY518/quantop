@@ -1,7 +1,6 @@
 from datetime import date, datetime
-
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
-from sqlalchemy import delete, desc, select
+from sqlalchemy import delete, desc, select, text
 from sqlalchemy.orm import Session
 
 from app.core.constants import FACTOR_SET, FACTOR_VERSION, SCORE_VERSION
@@ -141,6 +140,32 @@ def sync_stock_daily(
         raise HTTPException(status_code=400, detail="video page supports 1d bars only")
     service = SyncService(db)
     return service.sync_daily_for_video(symbol, end_date=date.today())
+
+
+@router.post("/stocks/{symbol}/sync-listing-date")
+def sync_stock_listing_date(
+    symbol: str,
+    db: Session = Depends(get_db),
+):
+    list_date = _resolve_stock_listing_date(db, symbol)
+    if list_date is None:
+        raise HTTPException(status_code=404, detail="listing date not found")
+    return {"symbol": symbol, "list_date": list_date}
+
+
+@router.post("/stocks/{symbol}/sync-listing-history")
+def sync_stock_listing_history(
+    symbol: str,
+    db: Session = Depends(get_db),
+):
+    list_date = _resolve_stock_listing_date(db, symbol)
+    if list_date is None:
+        raise HTTPException(status_code=404, detail="listing date not found")
+    service = SyncService(db)
+    try:
+        return service.sync_listing_history_for_video(symbol, list_date)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/market/quotes", response_model=list[MarketBarRead])
@@ -568,6 +593,33 @@ def _legacy_status(status: str) -> str:
     if status == "succeeded":
         return "success"
     return status
+
+
+def _resolve_stock_listing_date(db: Session, symbol: str) -> date | None:
+    row = db.execute(
+        text("SELECT list_date FROM stock_basic WHERE symbol = :s"),
+        {"s": symbol},
+    ).first()
+    if row and row[0]:
+        return row[0]
+
+    service = SyncService(db)
+    stock_rows = service.data_client.get_stock_basic()
+    stock = next((item for item in stock_rows if item["symbol"] == symbol), None)
+    list_date = stock.get("list_date") if stock else None
+    if list_date is None:
+        return None
+
+    db.execute(
+        text("UPDATE stock_basic SET list_date = :d, updated_at = CURRENT_TIMESTAMP WHERE symbol = :s"),
+        {"d": list_date, "s": symbol},
+    )
+    db.execute(
+        text("UPDATE asset SET list_date = :d, updated_at = CURRENT_TIMESTAMP WHERE symbol = :s"),
+        {"d": list_date, "s": symbol},
+    )
+    db.commit()
+    return list_date
 
 
 def _sync_log_to_dict(log: SyncTaskLog) -> dict:

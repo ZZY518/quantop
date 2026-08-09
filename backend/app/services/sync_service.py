@@ -204,6 +204,23 @@ class SyncService:
             "migrated": migrated,
         }
 
+    def sync_listing_history_for_video(self, symbol: str, list_date: date | None) -> dict:
+        if list_date is None:
+            raise ValueError("listing date is not available")
+        sync_result = self._sync_daily_for_symbols(
+            [symbol],
+            start_date=list_date,
+            end_date=date.today(),
+        )
+        from app.services.v1_legacy_bridge_service import migrate_legacy_to_v1
+
+        migrated = migrate_legacy_to_v1(self.db)
+        return {
+            "rows": sync_result.total_rows,
+            "changed_symbols": sync_result.changed_symbols,
+            "migrated": migrated,
+        }
+
     def sync_bar_factors(self, period: str = "1d", symbol: str | None = None) -> SyncTaskLog:
         self._validate_period(period)
         log = self._start_log(f"bar_factors_{period}", date.today())

@@ -16,17 +16,63 @@
           </select>
         </label>
 
-        <label class="control">
+        <div class="control date-control">
           <span>买入日期</span>
-          <input
-            type="date"
-            :value="buyDate"
-            :min="bars[0]?.trade_date"
-            :max="bars[bars.length - 1]?.trade_date"
-            :disabled="!bars.length"
-            @change="onBuyDateInput"
-          />
-        </label>
+          <div class="date-row">
+            <button
+              type="button"
+              class="date-field"
+              :disabled="!bars.length"
+              @click="calendarOpen = !calendarOpen"
+            >
+              <span>{{ buyDate ? formatDateCN(buyDate) : "选择日期" }}</span>
+              <span class="date-arrow">▾</span>
+            </button>
+            <button
+              type="button"
+              class="since-listing"
+              :disabled="!bars.length"
+              @click="pickSinceListing"
+            >
+              上市以来
+            </button>
+          </div>
+          <p v-if="dateHint" class="date-hint">{{ dateHint }}</p>
+          <div v-if="calendarOpen && bars.length" class="calendar-pop" @click.stop>
+            <div class="calendar-head">
+              <button type="button" @click="calendarPrevMonth">‹</button>
+              <div class="calendar-title">
+                <select :value="calendarCursor.year" @change="onCalendarYearChange">
+                  <option v-for="year in calendarYears" :key="year" :value="year">
+                    {{ year }}年
+                  </option>
+                </select>
+                <span>{{ calendarCursor.month + 1 }}月</span>
+              </div>
+              <button type="button" @click="calendarNextMonth">›</button>
+            </div>
+            <div class="calendar-week">
+              <span v-for="week in calendarWeekdays" :key="week">{{ week }}</span>
+            </div>
+            <div class="calendar-grid">
+              <span
+                v-for="(cell, index) in calendarCells"
+                :key="index"
+                class="calendar-cell"
+              >
+                <button
+                  v-if="cell"
+                  type="button"
+                  :disabled="cell.disabled"
+                  :class="{ selected: cell.date === buyDate }"
+                  @click="pickCalendarDate(cell.date)"
+                >
+                  {{ cell.day }}
+                </button>
+              </span>
+            </div>
+          </div>
+        </div>
 
         <label class="control">
           <span>初始资金</span>
@@ -111,6 +157,13 @@
         </button>
         <button class="secondary" :disabled="!selectedStock || syncing" @click="syncCurrentStock">
           {{ syncing ? "同步中" : "同步最新日线" }}
+        </button>
+        <button
+          class="secondary"
+          :disabled="!selectedStock || syncingListingHistory"
+          @click="syncListingHistory"
+        >
+          {{ syncingListingHistory ? "同步中" : "同步上市以来" }}
         </button>
         <button class="secondary" :disabled="!metrics" @click="downloadCover">封面图</button>
         <button class="secondary" :disabled="!metrics" @click="copyCaption">复制文案</button>
@@ -294,6 +347,8 @@ const bars = ref<Daily[]>([]);
 const selectedStock = ref<Stock | null>(null);
 const selectedSymbol = ref("");
 const buyDate = ref("");
+const calendarOpen = ref(false);
+const calendarCursor = ref({ year: 2020, month: 2 });
 const initialCapital = ref(1000000);
 const priceMode = ref<"open" | "close">("close");
 const videoSeconds = ref(15);
@@ -301,6 +356,8 @@ const videoQuality = ref<"1080" | "2k" | "4k">("1080");
 const theme = ref<ThemeKey>("dark");
 const recording = ref(false);
 const syncing = ref(false);
+const syncingListingHistory = ref(false);
+const syncingListingDate = ref(false);
 const convertingMp4 = ref(false);
 const progress = ref(0);
 const outputUrl = ref("");
@@ -311,6 +368,7 @@ const statusText = ref("等待数据");
 const copyStatus = ref("");
 const syncStatus = ref("");
 const mp4Status = ref("");
+const dateHint = ref("");
 
 const previewCanvas = ref<HTMLCanvasElement | null>(null);
 const recorderCanvas = ref<HTMLCanvasElement | null>(null);
@@ -389,6 +447,37 @@ const metrics = computed<HoldMetrics | null>(() => {
   };
 });
 
+const calendarWeekdays = ["一", "二", "三", "四", "五", "六", "日"];
+
+const calendarYears = computed(() => {
+  const firstYear = Number(bars.value[0]?.trade_date.slice(0, 4) || 2020);
+  const lastYear = Number(bars.value[bars.value.length - 1]?.trade_date.slice(0, 4) || 2026);
+  const years: number[] = [];
+  for (let year = firstYear; year <= lastYear; year += 1) years.push(year);
+  return years;
+});
+
+const calendarCells = computed<Array<{ day: number; date: string; disabled: boolean } | null>>(() => {
+  const { year, month } = calendarCursor.value;
+  const firstDay = new Date(year, month, 1);
+  const leadingBlanks = (firstDay.getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const firstDate = bars.value[0]?.trade_date ?? "";
+  const lastDate = bars.value[bars.value.length - 1]?.trade_date ?? "";
+  const cells: Array<{ day: number; date: string; disabled: boolean } | null> = [];
+
+  for (let index = 0; index < leadingBlanks; index += 1) cells.push(null);
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const date = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    cells.push({
+      day,
+      date,
+      disabled: date < firstDate || date > lastDate,
+    });
+  }
+  return cells;
+});
+
 const outputFormatText = computed(() => {
   const mime = pickMime();
   return mime.includes("mp4") ? "MP4" : "WebM";
@@ -436,6 +525,7 @@ async function selectStock(stock: Stock) {
   buyDate.value = "";
   errorMessage.value = "";
   copyStatus.value = "";
+  dateHint.value = "";
 
   try {
     const rows = await apiGet<Daily[]>(`/stocks/${stock.symbol}/bars?period=1d&limit=12000`);
@@ -448,6 +538,7 @@ async function selectStock(stock: Stock) {
       ?? rows[Math.max(0, rows.length - 751)]?.trade_date
       ?? rows[0].trade_date;
     buyDate.value = fallback;
+    syncCalendarCursor(fallback);
     statusText.value = `本地日线库 ${rows.length} 条 · 最新 ${rows[rows.length - 1].trade_date}`;
   } catch (error) {
     errorMessage.value = errorMessageText(error);
@@ -481,11 +572,108 @@ async function syncCurrentStock() {
   }
 }
 
-function onBuyDateInput(event: Event) {
-  const value = (event.target as HTMLInputElement).value;
-  if (!value || !bars.value.length) return;
-  const next = bars.value.find((item) => item.trade_date >= value) ?? bars.value[bars.value.length - 1];
-  if (next) buyDate.value = next.trade_date;
+async function syncListingHistory() {
+  if (!selectedStock.value || syncingListingHistory.value) return;
+  syncingListingHistory.value = true;
+  syncStatus.value = "同步上市历史中";
+  errorMessage.value = "";
+  try {
+    await apiPost(`/stocks/${selectedStock.value.symbol}/sync-listing-history`);
+    await selectStock(selectedStock.value);
+    await pickSinceListing();
+    syncStatus.value = "上市历史已同步";
+  } catch (error) {
+    errorMessage.value = errorMessageText(error);
+    syncStatus.value = "同步失败";
+  } finally {
+    syncingListingHistory.value = false;
+    setTimeout(() => {
+      syncStatus.value = "";
+    }, 2600);
+  }
+}
+
+async function syncListingDate() {
+  if (!selectedStock.value || syncingListingDate.value) return;
+  syncingListingDate.value = true;
+  syncStatus.value = "正在获取上市日";
+  dateHint.value = "";
+  errorMessage.value = "";
+  try {
+    const result = await apiPost<{ symbol: string; list_date: string | null }>(
+      `/stocks/${selectedStock.value.symbol}/sync-listing-date`,
+    );
+    if (result.list_date && selectedStock.value) {
+      selectedStock.value = { ...selectedStock.value, list_date: result.list_date };
+      const firstDate = bars.value[0]?.trade_date;
+      if (firstDate && firstDate > result.list_date) {
+        dateHint.value = `本地数据从 ${firstDate} 开始，未覆盖上市日 ${result.list_date}，需要先获取上市历史`;
+      } else {
+        dateHint.value = "";
+      }
+      syncStatus.value = `上市日 ${result.list_date}`;
+    }
+  } catch (error) {
+    errorMessage.value = errorMessageText(error);
+    syncStatus.value = "获取上市日失败";
+  } finally {
+    syncingListingDate.value = false;
+    setTimeout(() => {
+      syncStatus.value = "";
+    }, 2600);
+  }
+}
+
+function syncCalendarCursor(dateValue: string) {
+  const [year, month] = dateValue.split("-");
+  calendarCursor.value = { year: Number(year), month: Number(month) - 1 };
+}
+
+function onCalendarYearChange(event: Event) {
+  const year = Number((event.target as HTMLSelectElement).value);
+  calendarCursor.value = { year, month: calendarCursor.value.month };
+}
+
+function calendarPrevMonth() {
+  const previous = new Date(calendarCursor.value.year, calendarCursor.value.month - 1, 1);
+  calendarCursor.value = { year: previous.getFullYear(), month: previous.getMonth() };
+}
+
+function calendarNextMonth() {
+  const next = new Date(calendarCursor.value.year, calendarCursor.value.month + 1, 1);
+  calendarCursor.value = { year: next.getFullYear(), month: next.getMonth() };
+}
+
+function pickCalendarDate(dateValue: string) {
+  const next = bars.value.find((item) => item.trade_date >= dateValue)
+    ?? bars.value[bars.value.length - 1];
+  if (next) {
+    buyDate.value = next.trade_date;
+    syncCalendarCursor(next.trade_date);
+  }
+  calendarOpen.value = false;
+}
+
+async function pickSinceListing() {
+  const first = bars.value[0];
+  if (!first) return;
+
+  let listDate = selectedStock.value?.list_date;
+  if (!listDate) {
+    await syncListingDate();
+    listDate = selectedStock.value?.list_date;
+  }
+  if (!listDate) return;
+
+  if (first.trade_date <= listDate) {
+    const actual = bars.value.find((item) => item.trade_date >= listDate) ?? first;
+    buyDate.value = actual.trade_date;
+    syncCalendarCursor(actual.trade_date);
+    dateHint.value = "";
+  } else {
+    dateHint.value = `本地数据从 ${first.trade_date} 开始，未覆盖上市日 ${listDate}，需要先获取上市历史`;
+  }
+  calendarOpen.value = false;
 }
 
 function startPreviewLoop() {
@@ -1400,6 +1588,159 @@ function roundedPath(
 
 .stock-control {
   position: relative;
+}
+
+.date-control {
+  position: relative;
+}
+
+.date-field {
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  display: flex;
+  flex: 1 1 180px;
+  font-size: 14px;
+  height: 38px;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 0 10px;
+  width: auto;
+}
+
+.date-field:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.date-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.since-listing {
+  background: #eef1f3;
+  border: 1px solid var(--line);
+  color: var(--text);
+  flex: 0 0 auto;
+  height: 38px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.date-hint {
+  color: #b42318;
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 6px 0 0;
+}
+
+.date-arrow {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.calendar-pop {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(20, 30, 40, 0.16);
+  left: 0;
+  padding: 10px;
+  position: absolute;
+  top: 66px;
+  width: 100%;
+  z-index: 30;
+}
+
+.calendar-head {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.calendar-head strong {
+  font-size: 14px;
+}
+
+.calendar-title {
+  align-items: center;
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  justify-content: center;
+  min-width: 0;
+}
+
+.calendar-title select {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  flex: 0 0 auto;
+  font-size: 13px;
+  height: 30px;
+  min-width: 76px;
+  padding: 0 6px;
+  width: auto;
+}
+
+.calendar-head button {
+  background: #eef1f3;
+  color: var(--text);
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0;
+  width: 30px;
+}
+
+.calendar-week {
+  color: var(--muted);
+  display: grid;
+  font-size: 12px;
+  grid-template-columns: repeat(7, 1fr);
+  margin-bottom: 4px;
+  text-align: center;
+}
+
+.calendar-grid {
+  display: grid;
+  gap: 2px;
+  grid-template-columns: repeat(7, 1fr);
+}
+
+.calendar-cell {
+  min-height: 32px;
+}
+
+.calendar-cell button {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 13px;
+  height: 32px;
+  padding: 0;
+  width: 100%;
+}
+
+.calendar-cell button:hover:not(:disabled) {
+  background: #eef5f3;
+}
+
+.calendar-cell button:disabled {
+  color: #cbd5e1;
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.calendar-cell button.selected {
+  background: var(--accent);
+  color: #ffffff;
 }
 
 .stock-list {
