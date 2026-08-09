@@ -5,8 +5,8 @@
   --text: #18202a;
   --muted: #667085;
   --accent: #0f766e;
-  --up: #c2410c;
-  --down: #047857;
+  --up: #d92d20;
+  --down: #16a34a;
 }
 
 * {
@@ -369,7 +369,7 @@ th {
 }
 
 .running {
-  color: #b54708;
+  color: #16a34a;
   font-weight: 700;
 }
 
@@ -594,9 +594,9 @@ button.danger {
   --accent: #116a65;
   --accent-strong: #0b514d;
   --accent-soft: #e6f3f1;
-  --up: #c13515;
-  --down: #087a53;
-  --warning: #b54708;
+  --up: #d92d20;
+  --down: #16a34a;
+  --warning: #d92d20;
   --danger: #b42318;
   --shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 10px 28px rgba(15, 23, 42, 0.05);
 }
@@ -647,14 +647,14 @@ main {
 }
 
 .brand-icon-shell {
-  fill: #c13515;
-  filter: drop-shadow(0 5px 12px rgba(193, 53, 21, 0.26));
+  fill: #d92d20;
+  filter: drop-shadow(0 5px 12px rgba(217, 45, 32, 0.26));
 }
 
 .brand-icon-glow {
   fill: none;
   opacity: 0.32;
-  stroke: #ffd0b8;
+  stroke: #fca5a5;
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 5;
@@ -953,6 +953,69 @@ button.danger {
   transform: none;
 }
 
+.sector-funds-head,
+.sector-fund-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sector-fund-actions select {
+  min-width: 140px;
+  height: 38px;
+  border: 1px solid #d6dce3;
+  border-radius: 6px;
+  background: #fff;
+  color: #263442;
+  padding: 0 10px;
+}
+
+.sector-type-tabs {
+  margin-top: 18px;
+  width: fit-content;
+}
+
+.sector-fund-summary {
+  margin-top: 18px;
+}
+
+.sector-fund-summary .summary-amount {
+  font-size: 24px;
+}
+
+.sector-fund-chart {
+  height: 520px;
+}
+
+.sector-fund-table td:nth-child(n + 3),
+.sector-fund-table th:nth-child(n + 3) {
+  text-align: right;
+}
+
+.sector-code {
+  display: block;
+  margin-top: 3px;
+  color: #98a2b3;
+  font-size: 11px;
+}
+
+@media (max-width: 720px) {
+  .sector-funds-head,
+  .sector-fund-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .sector-fund-actions select,
+  .sector-fund-actions button {
+    width: 100%;
+  }
+
+  .sector-fund-chart {
+    height: 420px;
+  }
+}
+
 .sync-progress {
   background: #f8fafc;
   border: 1px solid var(--line);
@@ -1179,4 +1242,48 @@ button.danger {
   button {
     width: 100%;
   }
+}
+
+
+.playback-bar {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 0 2px;
+}
+
+.playback-btn {
+  align-items: center;
+  background: #2563eb;
+  border: none;
+  border-radius: 50%;
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  flex: 0 0 32px;
+  height: 32px;
+  justify-content: center;
+  padding: 0;
+  width: 32px;
+}
+
+.playback-btn:hover {
+  background: #1d4ed8;
+}
+
+.playback-slider {
+  flex: 1;
+  height: 6px;
+  accent-color: #2563eb;
+  cursor: pointer;
+}
+
+.playback-time {
+  color: #667085;
+  font-size: 13px;
+  flex: 0 0 auto;
+  min-width: 100px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }

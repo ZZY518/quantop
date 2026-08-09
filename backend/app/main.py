@@ -6,8 +6,10 @@ from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.models.sync_log import SyncTaskLog
 from app.models.v1 import Job
+from app.jobs.sector_fund_scheduler import create_sector_fund_scheduler
 
 settings = get_settings()
+sector_fund_scheduler = None
 
 app = FastAPI(title="quantop API", version="0.1.0")
 
@@ -25,6 +27,23 @@ app.include_router(router, prefix=settings.api_prefix)
 @app.on_event("startup")
 def on_startup() -> None:
     mark_interrupted_tasks()
+    start_sector_fund_scheduler()
+
+
+@app.on_event("shutdown")
+def on_shutdown() -> None:
+    global sector_fund_scheduler
+    if sector_fund_scheduler is not None:
+        sector_fund_scheduler.shutdown(wait=False)
+        sector_fund_scheduler = None
+
+
+def start_sector_fund_scheduler() -> None:
+    global sector_fund_scheduler
+    if not settings.sector_fund_scheduler_enabled or sector_fund_scheduler is not None:
+        return
+    sector_fund_scheduler = create_sector_fund_scheduler()
+    sector_fund_scheduler.start()
 
 
 def mark_interrupted_tasks() -> None:

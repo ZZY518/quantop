@@ -10,9 +10,7 @@ from app.models.factor import FactorStockDaily
 from app.models.factor_score import FactorScoreBar
 from app.models.stock import StockBasic
 from app.models.sync_log import SyncTaskLog
-from app.core.constants import DEFAULT_ADJUST
-from app.factors.calculator import FACTOR_VERSION
-from app.services.cross_section_service import SCORE_VERSION
+from app.core.constants import DEFAULT_ADJUST, FACTOR_VERSION, SCORE_VERSION
 
 
 def latest_factor_subquery(db: Session):

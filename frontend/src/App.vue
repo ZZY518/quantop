@@ -10,10 +10,12 @@
       <span>quantop</span>
     </RouterLink>
     <nav>
+      <RouterLink to="/sector-funds">板块资金</RouterLink>
       <RouterLink to="/">总览</RouterLink>
       <RouterLink to="/market">市场</RouterLink>
       <RouterLink to="/hot-rank">人气</RouterLink>
       <RouterLink to="/factors">因子</RouterLink>
+      <RouterLink to="/video">视频</RouterLink>
       <RouterLink to="/sync">同步</RouterLink>
     </nav>
   </header>

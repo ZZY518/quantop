@@ -193,6 +193,17 @@ class SyncService:
             raise
         return log
 
+    def sync_daily_for_video(self, symbol: str, end_date: date | None = None) -> dict:
+        sync_result = self._sync_daily_for_symbols([symbol], end_date=end_date)
+        from app.services.v1_legacy_bridge_service import migrate_legacy_to_v1
+
+        migrated = migrate_legacy_to_v1(self.db)
+        return {
+            "rows": sync_result.total_rows,
+            "changed_symbols": sync_result.changed_symbols,
+            "migrated": migrated,
+        }
+
     def sync_bar_factors(self, period: str = "1d", symbol: str | None = None) -> SyncTaskLog:
         self._validate_period(period)
         log = self._start_log(f"bar_factors_{period}", date.today())

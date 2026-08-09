@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlalchemy import Date, DateTime, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.constants import FACTOR_VERSION
 from app.core.database import Base
 
 
@@ -13,7 +14,7 @@ class FactorStockBar(Base):
     symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
     period: Mapped[str] = mapped_column(String(16), primary_key=True)
     trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
-    factor_version: Mapped[str] = mapped_column(String(32), primary_key=True, default="v1")
+    factor_version: Mapped[str] = mapped_column(String(32), primary_key=True, default=FACTOR_VERSION)
     ma5: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
     ma10: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
     ma20: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))

@@ -6,6 +6,7 @@ from app.models.daily import OdsStockDaily, DwdStockDaily
 from app.models.factor import FactorStockDaily
 from app.models.factor_score import FactorScoreBar
 from app.models.sync_log import SyncTaskLog
+from app.models.sector_fund import SectorFundFlowBatch, SectorFundFlowItem
 from app.models.v1 import (
     Asset,
     BacktestEquity,
@@ -31,6 +32,8 @@ __all__ = [
     "FactorStockDaily",
     "FactorScoreBar",
     "SyncTaskLog",
+    "SectorFundFlowBatch",
+    "SectorFundFlowItem",
     "Asset",
     "RawSnapshot",
     "MarketBar",

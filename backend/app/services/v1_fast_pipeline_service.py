@@ -4,8 +4,10 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.constants import FACTOR_SET, FACTOR_VERSION, SCORE_VERSION
 from app.factors.calculator import calculate_factors
 from app.models.v1 import FactorValue, MarketBar
+from app.services.factor_cache_service import clear_factor_analysis_cache
 
 FACTOR_PERIODS = ("1d", "1w", "1m")
 
@@ -15,11 +17,15 @@ def run_fast_pipeline(db: Session) -> dict:
     scores = recompute_scores_fast(db)
     signals = generate_signals_fast(db)
     db.commit()
+    clear_factor_analysis_cache()
     return {"factors": factors, "scores": scores, "signals": signals}
 
 
 def recompute_factors_fast(db: Session) -> int:
-    db.execute(text("DELETE FROM factor_value WHERE factor_set = 'core' AND factor_version = 'v1'"))
+    db.execute(
+        text("DELETE FROM factor_value WHERE factor_set = :factor_set AND factor_version = :factor_version"),
+        {"factor_set": FACTOR_SET, "factor_version": FACTOR_VERSION},
+    )
     pairs = db.execute(
         text(
             """
@@ -62,8 +68,8 @@ def recompute_factors_fast(db: Session) -> int:
                     "symbol": factor["symbol"],
                     "period": period,
                     "trade_date": factor["trade_date"],
-                    "factor_set": "core",
-                    "factor_version": "v1",
+                    "factor_set": FACTOR_SET,
+                    "factor_version": FACTOR_VERSION,
                     "values_json": json.dumps(values, ensure_ascii=False),
                     "created_at": now,
                     "updated_at": now,
@@ -76,7 +82,10 @@ def recompute_factors_fast(db: Session) -> int:
 
 
 def recompute_scores_fast(db: Session) -> int:
-    db.execute(text("DELETE FROM score_snapshot WHERE score_version = 'v1'"))
+    db.execute(
+        text("DELETE FROM score_snapshot WHERE score_version = :score_version"),
+        {"score_version": SCORE_VERSION},
+    )
     result = db.execute(
         text(
             """
@@ -95,7 +104,7 @@ def recompute_scores_fast(db: Session) -> int:
                     json_extract(values_json, '$.amount_ratio_20d') AS amount_ratio_20d,
                     json_extract(values_json, '$.return_1d') AS return_1d
                 FROM factor_value
-                WHERE factor_set = 'core' AND factor_version = 'v1'
+                WHERE factor_set = :factor_set AND factor_version = :factor_version
             ),
             s AS (
                 SELECT
@@ -120,8 +129,8 @@ def recompute_scores_fast(db: Session) -> int:
                 symbol,
                 period,
                 trade_date,
-                'v1',
-                'core',
+                :score_version,
+                :factor_set,
                 score_trend,
                 score_momentum,
                 score_liquidity,
@@ -132,7 +141,8 @@ def recompute_scores_fast(db: Session) -> int:
                 CURRENT_TIMESTAMP
             FROM ranked
             """
-        )
+        ),
+        {"factor_set": FACTOR_SET, "factor_version": FACTOR_VERSION, "score_version": SCORE_VERSION},
     )
     return result.rowcount or 0
 
@@ -156,8 +166,9 @@ def generate_signals_fast(db: Session) -> int:
                 score_version,
                 CURRENT_TIMESTAMP
             FROM score_snapshot
-            WHERE period = '1d' AND score_version = 'v1' AND rank_total <= 20
+            WHERE period = '1d' AND score_version = :score_version AND rank_total <= 20
             """
-        )
+        ),
+        {"score_version": SCORE_VERSION},
     )
     return result.rowcount or 0

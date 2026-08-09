@@ -5,6 +5,8 @@ import HotRankView from "@/views/HotRankView.vue";
 import StockView from "@/views/StockView.vue";
 import FactorsView from "@/views/FactorsView.vue";
 import SyncView from "@/views/SyncView.vue";
+import SectorFundsView from "@/views/SectorFundsView.vue";
+import VideoMakerView from "@/views/VideoMakerView.vue";
 
 const router = createRouter({
   history: createWebHistory(),
@@ -12,9 +14,11 @@ const router = createRouter({
     { path: "/", component: HomeView },
     { path: "/market", component: MarketView },
     { path: "/hot-rank", component: HotRankView },
+    { path: "/sector-funds", component: SectorFundsView },
     { path: "/stock/:symbol", component: StockView, props: true },
     { path: "/factors", component: FactorsView },
     { path: "/sync", component: SyncView },
+    { path: "/video", component: VideoMakerView },
   ],
 });
 

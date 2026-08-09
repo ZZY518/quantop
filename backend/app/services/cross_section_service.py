@@ -4,11 +4,9 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.factors.calculator import FACTOR_VERSION
+from app.core.constants import FACTOR_VERSION, SCORE_VERSION
 from app.models.bar_factor import FactorStockBar
 from app.models.factor_score import FactorScoreBar
-
-SCORE_VERSION = "v1"
 
 
 class CrossSectionService:

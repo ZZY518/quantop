@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>板块资金流入动态演示</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#f0f3f8;font-family:Inter,-apple-system,"Microsoft YaHei",sans-serif;min-height:100vh;display:flex;justify-content:center;align-items:center;padding:20px}
+.container{background:#fff;border-radius:12px;box-shadow:0 1px 3px rgba(15,23,42,.06),0 8px 32px rgba(15,23,42,.08);padding:24px 28px 20px;width:100%;max-width:1400px}
+.header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+.header h1{font-size:20px;font-weight:700;color:#17202c}
+.header .sub{color:#64748b;font-size:13px;margin-top:4px}
+.controls{display:flex;align-items:center;gap:14px}
+.controls button{background:#0f766e;color:#fff;border:none;border-radius:8px;padding:8px 16px;font-size:13px;font-weight:700;cursor:pointer}
+.controls button:hover{background:#0b5f58}
+.controls button.secondary{background:#475569}
+.controls .time-label{font-size:13px;color:#64748b;min-width:120px;text-align:right}
+#chart{width:100%;height:580px}
+.legend-bar{display:flex;justify-content:center;gap:18px;margin-top:12px;flex-wrap:wrap}
+.legend-item{display:flex;align-items:center;gap:6px;font-size:12px;color:#475569}
+.legend-dot{width:10px;height:10px;border-radius:50%;flex:0 0 auto}
+.slider-wrap{display:flex;align-items:center;gap:12px;margin-top:10px;padding:0 4px}
+.slider-wrap input[type=range]{flex:1;height:6px;accent-color:#0f766e;cursor:pointer}
+.slider-wrap .slot-label{font-size:13px;color:#64748b;min-width:110px;text-align:right}
+@media(max-width:800px){.container{padding:16px}#chart{height:440px}.header{flex-direction:column;align-items:flex-start;gap:10px}}
+</style></head><body>
+<div class="container"><div class="header">
+<div><h1>板块资金流入动态</h1><div class="sub">模拟 - 板块主力净流入随时间演化</div></div>
+<div class="controls">
+<button id="playBtn">▶ 播放</button>
+<button id="resetBtn" class="secondary">重置</button>
+<span class="time-label" id="timeLabel">等待数据</span>
+</div></div>
+<div id="chart"></div>
+<div class="slider-wrap">
+<button id="prevBtn" style="background:none;border:1px solid #d8dee8;border-radius:6px;color:#475569;cursor:pointer;font-size:16px;padding:4px 10px">◀</button>
+<input type="range" id="timeline" min="0" max="0" value="0">
+<button id="nextBtn" style="background:none;border:1px solid #d8dee8;border-radius:6px;color:#475569;cursor:pointer;font-size:16px;padding:4px 10px">▶</button>
+<span class="slot-label" id="slotLabel"></span>
+</div>
+<div class="legend-bar" id="legendBar"></div></div>
+<script>
+var sectors=[{n:"半导体",b:280,t:1.2},{n:"证券",b:-120,t:0.6},{n:"汽车整车",b:95,t:0.9},{n:"白酒",b:-60,t:-0.4},{n:"光伏设备",b:150,t:1.0},{n:"银行",b:-200,t:-0.8},{n:"医药生物",b:80,t:0.3},{n:"人工智能",b:220,t:1.5},{n:"铂电池",b:110,t:0.7},{n:"新能源车",b:-40,t:0.2}];
+function gc(v,a){a=a==null?1:a;var i=Math.min(1,Math.abs(v||0)/280);if(v>0){var r=Math.round(245-95*i);var g=Math.round(80-60*i);var b=Math.round(70-55*i);return"rgba("+r+","+g+","+b+","+a+")"}if(v<0){var r=Math.round(55-30*i);var g=Math.round(225-95*i);var b=Math.round(155-105*i);return"rgba("+r+","+g+","+b+","+a+")"}return"rgba(170,170,170,"+a+")"}
+function gS(){var o=[];for(var h=9;h<=14;h++){for(var m=0;m<60;m+=2){if(h===9&&m<30)continue;if(h===11&&m>30)break;if(h===12)break;o.push((h<10?"0":"")+h+":"+(m<10?"0":"")+m)}}for(var h=13;h<=14;h++){for(var m=0;m<60;m+=2){if(h===15&&m>0)break;o.push((h<10?"0":"")+h+":"+(m<10?"0":"")+m)}}o.push("15:00");return o}
+var SL=gS(),TL=SL.length;
+function gD(){return sectors.map(function(s){var pts=[{v:0}],v=0;for(var i=1;i<TL;i++){v+=s.b/TL*(0.5+Math.random()*0.8)+(Math.random()-0.48)*25+s.t*(Math.random()*3)*0.2;if(Math.random()<0.04)v+=(Math.random()-0.4)*40;pts.push({v:Math.round(v*100)/100})}return{n:s.n,pts:pts}})}
+var data=gD(),ci=20,ip=0,pm=null,cd=document.getElementById("chart"),ch=echarts.init(cd);
+function fv(x){return x==null?null:isFinite(x)?Number(x):null}
+function sv(v){if(v==null)return"-";var a=Math.abs(v);return a>=1e8?(v/1e8).toFixed(1)+"亿":a>=1e4?(v/1e4).toFixed(1)+"万":v.toFixed(0)}
+function fv2(v){var n=fv(v);if(n==null)return"-";var a=Math.abs(n);return a>=1e8?(n/1e8).toFixed(2)+"亿":a>=1e4?(n/1e4).toFixed(2)+"万":n.toFixed(2)}
+function lv(pts,lim){for(var i=Math.min(lim,pts.length)-1;i>=0;i--){var x=pts[i].v;if(x!=null&&isFinite(x))return x}return null}
+function r(){var lm=ci+1,vs=SL.slice(0,lm),ss=data.map(function(s,j){var pt=s.pts.slice(0,lm),l=lv(s.pts,lm),c=gc(l);return{name:s.n,type:"line",smooth:.35,symbol:"none",showSymbol:false,connectNulls:false,lineStyle:{width:1,color:c},markLine:{silent:true,symbol:"none",label:{show:false},lineStyle:{color:"#98a2b3",type:"dashed"},data:[{yAxis:0}]},endLabel:{show:true,formatter:function(){var vl=sv(l);return s.n+"  "+vl},color:function(){return gc(l)},fontSize:12,fontWeight:700,fontFamily:"SF Mono,Consolas,monospace",textAlign:"left",textVerticalAlign:"middle",distance:8},data:pt.map(function(x){return fv(x.v)})}});var mx=1;for(var di=0;di<data.length;di++){for(var dj=0;dj<lm;dj++){var dv=Math.abs(fv(data[di].pts[dj].v)||0);if(dv>mx)mx=dv}}
+ch.setOption({animation:false,tooltip:{trigger:"axis",confine:true,backgroundColor:"rgba(255,255,255,0.96)",borderColor:"#d8dee8",borderWidth:1,textStyle:{color:"#17202c",fontSize:12},formatter:function(p){if(!p||!p.length)return'';var t=p[0].axisValue,s=p.slice().sort(function(a,b){return b.data-a.data}),h='<div style="font-weight:700;border-bottom:1px solid #e2e8f0;padding-bottom:4px;margin-bottom:6px">'+t+'</div>';for(var i=0;i<s.length;i++){var v=s[i].data;if(v==null)continue;var c=v>=0?"color:#c13515":"color:#0f766e";h+='<div style="display:flex;justify-content:space-between;gap:20px"><span style="'+c+';font-weight:600">'+s[i].seriesName+'</span><span style="font-variant-numeric:tabular-nums">'+fv2(v)+'</span></div>'}return h}},legend:{show:false},grid:{left:55,right:195,top:14,bottom:28},xAxis:{type:"category",data:vs,boundaryGap:false,axisTick:{show:false},axisLine:{lineStyle:{color:"#d8dee8"}},axisLabel:{color:"#64748b",fontSize:11,interval:function(idx){var n=vs.length;if(n<=1)return true;var ks=[0];for(var i=6;i<n;i+=6)ks.push(i);if(ks[ks.length-1]!==n-1)ks.push(n-1);return ks.indexOf(idx)>=0}}},yAxis:{type:"value",min:-mx,max:mx,axisTick:{show:false},axisLabel:{color:"#64748b",fontSize:11,formatter:function(v){var a=Math.abs(v);return a>=1e8?(v/1e8).toFixed(1)+"亿":a>=1e4?(v/1e4).toFixed(0)+"万":""+v}},splitLine:{lineStyle:{color:"#eef2f6",type:"dashed"}}},series:ss});
+document.getElementById('slotLabel').textContent=vs.length>0?vs[vs.length-1]+'  ('+(ci+1)+'/'+TL+')':'';
+document.getElementById('timeline').max=TL-1;document.getElementById('timeline').value=ci;
+document.getElementById('timeLabel').textContent=vs.length>0?'截至 '+vs[vs.length-1]:'等待数据'}
+function si(i){i=Math.max(0,Math.min(TL-1,i));if(i!==ci){ci=i;r()}}
+function tp(){if(ip){clearInterval(pm);ip=0;document.getElementById('playBtn').textContent='▶ 播放';return}if(ci>=TL-1)si(0);ip=1;document.getElementById('playBtn').textContent='⏸ 暂停';pm=setInterval(function(){if(ci>=TL-1){clearInterval(pm);ip=0;document.getElementById('playBtn').textContent='▶ 播放';return}si(ci+1)},200)}
+function rs(){if(ip)tp();data=gD();var b=document.getElementById('legendBar');b.innerHTML='';data.forEach(function(s){var l=lv(s.pts,TL);var i=document.createElement('span');i.className='legend-item';i.innerHTML='<span class="legend-dot" style="background:'+gc(l)+'"></span>'+s.n;b.appendChild(i)});si(20)}
+document.getElementById('playBtn').onclick=tp;document.getElementById('resetBtn').onclick=rs;
+document.getElementById('prevBtn').onclick=function(){if(ip)tp();si(ci-3)};
+document.getElementById('nextBtn').onclick=function(){if(ip)tp();si(ci+3)};
+document.getElementById('timeline').oninput=function(e){if(ip)tp();si(Number(e.target.value))};
+window.onresize=function(){ch.resize()};si(20);setTimeout(tp,600);
+</script></body></html>

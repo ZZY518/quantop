@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-
-FACTOR_VERSION = "v3"
+from app.core.constants import FACTOR_VERSION
 
 
 def calculate_factors(rows: list[dict]) -> list[dict]:
@@ -113,7 +112,10 @@ def _rsi(close: pd.Series, window: int) -> pd.Series:
     gain = delta.clip(lower=0).rolling(window=window, min_periods=1).mean()
     loss = (-delta.clip(upper=0)).rolling(window=window, min_periods=1).mean()
     rs = gain / loss.replace(0, pd.NA)
-    return (100 - (100 / (1 + rs))).fillna(100)
+    rsi = 100 - (100 / (1 + rs))
+    rsi = rsi.mask((loss == 0) & (gain > 0), 100)
+    rsi = rsi.mask((loss == 0) & (gain == 0), 50)
+    return rsi.fillna(50)
 
 
 def _linear_score(series: pd.Series, low: float, high: float) -> pd.Series:

@@ -1,1 +1,4 @@
 DEFAULT_ADJUST = "qfq"
+FACTOR_SET = "core"
+FACTOR_VERSION = "v1"
+SCORE_VERSION = "v1"

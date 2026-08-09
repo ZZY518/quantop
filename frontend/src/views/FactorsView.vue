@@ -151,6 +151,56 @@
           </tbody>
         </table>
       </div>
+      <div class="section-head sub-head">
+        <div>
+          <h2>评分版趋势候选</h2>
+          <p class="muted">保留成交额、人气、价格站上 MA20、MA20 高于 MA60、MA20 斜率向上的底线，再按均线强度、斜率、量能和位置综合排序。</p>
+        </div>
+      </div>
+
+      <div class="table-wrap candidate-table-wrap">
+        <table class="quote-table factor-score-table">
+          <thead>
+            <tr>
+              <th>代码</th>
+              <th>名称</th>
+              <th>日期</th>
+              <th>评分</th>
+              <th>成交额排名</th>
+              <th>人气排名</th>
+              <th>最新价</th>
+              <th>MA20斜率</th>
+              <th>MA60斜率</th>
+              <th>MA5/MA20</th>
+              <th>MA20/MA60</th>
+              <th>量能比</th>
+              <th>距60日高点</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in hotTrendScoredCandidates" :key="`scored-${row.symbol}-${row.trade_date}`">
+              <td>
+                <RouterLink class="text-link" :to="`/stock/${row.symbol}`">{{ row.symbol }}</RouterLink>
+              </td>
+              <td>{{ row.name || "-" }}</td>
+              <td>{{ row.trade_date }}</td>
+              <td class="num up">{{ formatScore(row.trend_score) }}</td>
+              <td class="num">{{ row.amount_rank }}</td>
+              <td class="num">{{ row.hot_rank || "-" }}</td>
+              <td class="num">{{ formatPrice(row.close) }}</td>
+              <td class="num" :class="valueClass(row.ma20_slope)">{{ formatRatio(row.ma20_slope) }}</td>
+              <td class="num" :class="valueClass(row.ma60_slope)">{{ formatRatio(row.ma60_slope) }}</td>
+              <td class="num" :class="valueClass(row.ma5_spread)">{{ formatRatio(row.ma5_spread) }}</td>
+              <td class="num" :class="valueClass(row.ma20_spread)">{{ formatRatio(row.ma20_spread) }}</td>
+              <td class="num">{{ formatRatio(row.amount_ratio_20d) }}</td>
+              <td class="num" :class="valueClass(row.high_60d_dist)">{{ formatRatio(row.high_60d_dist) }}</td>
+            </tr>
+            <tr v-if="hotTrendScoredCandidates.length === 0">
+              <td colspan="13" class="muted">暂无评分版趋势候选。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
       </template>
 
       <template v-else>
@@ -243,21 +293,30 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { apiGet, type FactorScore, type HotTrendCandidate, type Ma5PullbackBacktest } from "@/lib/api";
+import { apiGet, type FactorScore, type HotRank, type HotTrendCandidate, type HotTrendScoredCandidate, type Ma5PullbackBacktest } from "@/lib/api";
 
 const activeTab = ref<"candidates" | "scores">("candidates");
 const scoreRank = ref<Array<FactorScore & { name?: string }>>([]);
 const hotTrendCandidates = ref<HotTrendCandidate[]>([]);
+const hotTrendScoredCandidates = ref<HotTrendScoredCandidate[]>([]);
 const ma5Backtest = ref<Ma5PullbackBacktest | null>(null);
 
 onMounted(async () => {
-  const [scores, candidates, backtest] = await Promise.allSettled([
+  await apiGet<HotRank[]>("/market/hot-rank?limit=100").catch(() => []);
+  const [scores, candidates, scoredCandidates] = await Promise.allSettled([
     apiGet<Array<FactorScore & { name?: string }>>("/market/factor-scores?period=1d&limit=50"),
     apiGet<HotTrendCandidate[]>("/market/hot-trend-candidates?amount_limit=100&hot_limit=100"),
-    apiGet<Ma5PullbackBacktest>("/market/ma5-pullback-backtest?amount_limit=100&hot_limit=100&hold_days=5&recent_limit=30&lookback_days=500"),
+    apiGet<HotTrendScoredCandidate[]>("/market/hot-trend-scored-candidates?amount_limit=100&hot_limit=100&limit=30"),
   ]);
   if (scores.status === "fulfilled") scoreRank.value = scores.value;
   if (candidates.status === "fulfilled") hotTrendCandidates.value = candidates.value;
+  if (scoredCandidates.status === "fulfilled") hotTrendScoredCandidates.value = scoredCandidates.value;
+  const backtest = await apiGet<Ma5PullbackBacktest>(
+    "/market/ma5-pullback-backtest?amount_limit=100&hot_limit=100&hold_days=5&recent_limit=30&lookback_days=500",
+  ).then(
+    (value) => ({ status: "fulfilled" as const, value }),
+    (reason) => ({ status: "rejected" as const, reason }),
+  );
   if (backtest.status === "fulfilled") ma5Backtest.value = backtest.value;
 });
 

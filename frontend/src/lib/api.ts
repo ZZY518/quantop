@@ -142,6 +142,14 @@ export type HotTrendCandidate = {
   rank_total: number | null;
 };
 
+export type HotTrendScoredCandidate = HotTrendCandidate & {
+  trend_score: number;
+  ma10_spread: number | null;
+  price_ma20_spread: number | null;
+  high_60d_dist: number | null;
+  amount_ratio_20d: number | null;
+};
+
 export type Ma5PullbackTrade = {
   symbol: string;
   name?: string;
@@ -175,6 +183,49 @@ export type Ma5PullbackBacktest = {
 export type DataSourceSettings = {
   current: string;
   options: string[];
+};
+
+export type SectorFundRankItem = {
+  rank: number;
+  sector_code: string;
+  sector_name: string;
+  pct_change: number | string | null;
+  main_net_inflow: number | string | null;
+  main_net_ratio: number | string | null;
+  top_stock_name: string | null;
+  top_stock_code: string | null;
+};
+
+export type SectorFundRank = {
+  sector_type: "industry" | "concept";
+  window: "today" | "5d" | "10d";
+  trade_date: string | null;
+  captured_at: string | null;
+  source: string | null;
+  rows: SectorFundRankItem[];
+};
+
+export type SectorFundPoint = {
+  time: string;
+  main_net_inflow: number | string | null;
+  pct_change: number | string | null;
+};
+
+export type SectorFundSeries = {
+  sector_code: string;
+  sector_name: string;
+  latest_main_net_inflow: number | string | null;
+  latest_pct_change: number | string | null;
+  points: SectorFundPoint[];
+};
+
+export type SectorFundIntraday = {
+  sector_type: "industry" | "concept";
+  trade_date: string | null;
+  captured_at: string | null;
+  slots: string[];
+  series: SectorFundSeries[];
+  collected_slots: number;
 };
 
 export async function apiGet<T>(path: string): Promise<T> {

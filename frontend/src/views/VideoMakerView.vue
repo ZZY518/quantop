@@ -1,0 +1,1609 @@
+<template>
+  <div class="video-maker page">
+    <section class="studio-panel">
+      <div class="panel-head">
+        <h1>持仓视频</h1>
+        <span class="status-badge">{{ statusText }}</span>
+      </div>
+
+      <div class="controls">
+        <label class="control">
+          <span>股票</span>
+          <select :value="selectedSymbol" @change="onSymbolSelect">
+            <option v-for="item in stocks" :key="item.symbol" :value="item.symbol">
+              {{ item.name }} {{ item.symbol }}
+            </option>
+          </select>
+        </label>
+
+        <label class="control">
+          <span>买入日期</span>
+          <input
+            type="date"
+            :value="buyDate"
+            :min="bars[0]?.trade_date"
+            :max="bars[bars.length - 1]?.trade_date"
+            :disabled="!bars.length"
+            @change="onBuyDateInput"
+          />
+        </label>
+
+        <label class="control">
+          <span>初始资金</span>
+          <input v-model.number="initialCapital" type="number" min="10000" max="100000000" step="10000" />
+        </label>
+
+        <div class="control">
+          <span>买入价</span>
+          <div class="segmented">
+            <button
+              type="button"
+              :class="{ active: priceMode === 'close' }"
+              @click="priceMode = 'close'"
+            >
+              收盘价
+            </button>
+            <button
+              type="button"
+              :class="{ active: priceMode === 'open' }"
+              @click="priceMode = 'open'"
+            >
+              开盘价
+            </button>
+          </div>
+        </div>
+
+        <label class="control">
+          <span>视频时长</span>
+          <select v-model.number="videoSeconds">
+            <option :value="15">15 秒</option>
+            <option :value="20">20 秒</option>
+            <option :value="30">30 秒</option>
+          </select>
+        </label>
+
+        <div class="control">
+          <span>清晰度</span>
+          <div class="segmented three">
+            <button
+              type="button"
+              :class="{ active: videoQuality === '1080' }"
+              @click="videoQuality = '1080'"
+            >
+              1080P
+            </button>
+            <button
+              type="button"
+              :class="{ active: videoQuality === '2k' }"
+              @click="videoQuality = '2k'"
+            >
+              2K
+            </button>
+            <button
+              type="button"
+              :class="{ active: videoQuality === '4k' }"
+              @click="videoQuality = '4k'"
+            >
+              4K
+            </button>
+          </div>
+        </div>
+
+        <div class="control">
+          <span>模板</span>
+          <div class="segmented">
+            <button
+              v-for="item in themeOptions"
+              :key="item.value"
+              type="button"
+              :class="{ active: theme === item.value }"
+              @click="theme = item.value"
+            >
+              {{ item.label }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="render-actions">
+        <button class="primary" :disabled="!metrics || recording" @click="startRecording">
+          {{ recording ? `生成中 ${progress}%` : "生成视频" }}
+        </button>
+        <button class="secondary" :disabled="!selectedStock || syncing" @click="syncCurrentStock">
+          {{ syncing ? "同步中" : "同步最新日线" }}
+        </button>
+        <button class="secondary" :disabled="!metrics" @click="downloadCover">封面图</button>
+        <button class="secondary" :disabled="!metrics" @click="copyCaption">复制文案</button>
+        <span v-if="copyStatus" class="copy-status">{{ copyStatus }}</span>
+        <span v-if="syncStatus" class="sync-status">{{ syncStatus }}</span>
+      </div>
+
+      <div v-if="recording || outputUrl" class="output-box">
+        <template v-if="recording">
+          <div class="progress-track">
+            <div class="progress-fill" :style="{ width: `${progress}%` }"></div>
+          </div>
+          <span>{{ progress }}%</span>
+        </template>
+        <template v-else>
+          <span class="output-done">{{ outputFormatText }} 已生成</span>
+          <button
+            class="secondary"
+            :disabled="convertingMp4 || outputExt === 'mp4'"
+            @click="convertWithFfmpeg"
+          >
+            {{ convertingMp4 ? "ffmpeg 转换中" : "ffmpeg 转 MP4" }}
+          </button>
+          <span v-if="mp4Status" class="mp4-status">{{ mp4Status }}</span>
+          <button class="primary download" @click="downloadVideo">下载视频</button>
+        </template>
+      </div>
+
+      <p v-if="errorMessage" class="error">{{ errorMessage }}</p>
+    </section>
+
+    <section class="preview-panel">
+      <div class="preview-shell">
+        <canvas ref="previewCanvas" width="720" height="1280" class="preview-canvas"></canvas>
+      </div>
+      <div class="metric-strip" v-if="metrics">
+        <div>
+          <span>累计收益</span>
+          <strong :class="metrics.totalReturnPct >= 0 ? 'up' : 'down'">
+            {{ formatSignedPct(metrics.totalReturnPct) }}
+          </strong>
+        </div>
+        <div>
+          <span>总资金</span>
+          <strong>{{ formatMoney(metrics.currentValue) }}</strong>
+        </div>
+        <div>
+          <span>最大回撤</span>
+          <strong class="down">{{ formatSignedPct(metrics.maxDrawdownPct) }}</strong>
+        </div>
+        <div>
+          <span>年化波动</span>
+          <strong>{{ formatSignedPct(metrics.volatilityPct) }}</strong>
+        </div>
+        <div>
+          <span>持有</span>
+          <strong>{{ metrics.days }} 日</strong>
+        </div>
+      </div>
+    </section>
+
+    <canvas
+      ref="recorderCanvas"
+      :width="videoWidth"
+      :height="videoHeight"
+      class="hidden-canvas"
+      aria-hidden="true"
+    ></canvas>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { apiGet, apiPost, type Daily, type Stock } from "@/lib/api";
+import { FFmpeg } from "@ffmpeg/ffmpeg";
+import { fetchFile, toBlobURL } from "@ffmpeg/util";
+import coreUrl from "@ffmpeg/core?url";
+import wasmUrl from "@ffmpeg/core/wasm?url";
+
+type ThemeKey = "dark" | "warm" | "tech";
+
+type HoldPoint = {
+  date: string;
+  close: number;
+  returnPct: number;
+};
+
+type HoldMetrics = {
+  buyDate: string;
+  lastDate: string;
+  days: number;
+  naturalDays: number;
+  buyPrice: number;
+  lastPrice: number;
+  initialCapital: number;
+  currentValue: number;
+  totalReturnPct: number;
+  annualReturnPct: number;
+  maxDrawdownPct: number;
+  volatilityPct: number;
+  maxGainPct: number;
+  maxLossPct: number;
+  bestDayPct: number;
+  worstDayPct: number;
+  points: HoldPoint[];
+  stockName: string;
+};
+
+type VideoTheme = {
+  bgTop: string;
+  bgBottom: string;
+  panel: string;
+  panelSolid: string;
+  panelBorder: string;
+  text: string;
+  muted: string;
+  grid: string;
+  accent: string;
+  up: string;
+  down: string;
+  line: string;
+  glow: string;
+};
+
+const THEMES: Record<ThemeKey, VideoTheme> = {
+  dark: {
+    bgTop: "#07151d",
+    bgBottom: "#0c211b",
+    panel: "rgba(255,255,255,0.07)",
+    panelSolid: "#0d222a",
+    panelBorder: "rgba(255,255,255,0.14)",
+    text: "#f2f7f4",
+    muted: "rgba(242,247,244,0.68)",
+    grid: "rgba(255,255,255,0.10)",
+    accent: "#ef4444",
+    up: "#ef4444",
+    down: "#5ee6a2",
+    line: "#30d5c8",
+    glow: "rgba(48,213,200,0.22)",
+  },
+  warm: {
+    bgTop: "#f8f3ea",
+    bgBottom: "#efe7d8",
+    panel: "rgba(255,255,255,0.78)",
+    panelSolid: "#fffaf1",
+    panelBorder: "rgba(51,36,18,0.14)",
+    text: "#241c13",
+    muted: "#7a6b58",
+    grid: "rgba(51,36,18,0.14)",
+    accent: "#dc2626",
+    up: "#ef4444",
+    down: "#15803d",
+    line: "#dc2626",
+    glow: "rgba(220,38,38,0.16)",
+  },
+  tech: {
+    bgTop: "#071019",
+    bgBottom: "#0d1420",
+    panel: "rgba(255,255,255,0.07)",
+    panelSolid: "#0d1c2b",
+    panelBorder: "rgba(255,255,255,0.14)",
+    text: "#eaf6ff",
+    muted: "#9db2c5",
+    grid: "rgba(255,255,255,0.10)",
+    accent: "#f87171",
+    up: "#ef4444",
+    down: "#34d399",
+    line: "#38bdf8",
+    glow: "rgba(56,189,248,0.20)",
+  },
+};
+
+const themeOptions: Array<{ value: ThemeKey; label: string }> = [
+  { value: "dark", label: "深色" },
+  { value: "warm", label: "暖白" },
+  { value: "tech", label: "科技" },
+];
+
+const stocks = ref<Stock[]>([]);
+const bars = ref<Daily[]>([]);
+const selectedStock = ref<Stock | null>(null);
+const selectedSymbol = ref("");
+const buyDate = ref("");
+const initialCapital = ref(1000000);
+const priceMode = ref<"open" | "close">("close");
+const videoSeconds = ref(15);
+const videoQuality = ref<"1080" | "2k" | "4k">("1080");
+const theme = ref<ThemeKey>("dark");
+const recording = ref(false);
+const syncing = ref(false);
+const convertingMp4 = ref(false);
+const progress = ref(0);
+const outputUrl = ref("");
+const outputBlob = ref<Blob | null>(null);
+const outputExt = ref("webm");
+const errorMessage = ref("");
+const statusText = ref("等待数据");
+const copyStatus = ref("");
+const syncStatus = ref("");
+const mp4Status = ref("");
+
+const previewCanvas = ref<HTMLCanvasElement | null>(null);
+const recorderCanvas = ref<HTMLCanvasElement | null>(null);
+
+let previewRaf = 0;
+let previewStart = performance.now();
+let recorder: MediaRecorder | null = null;
+let recordingFrames: BlobPart[] = [];
+let recordingStop = false;
+let sampledSeriesCache: HoldPoint[] = [];
+let sampledSeriesKey = "";
+
+const metrics = computed<HoldMetrics | null>(() => {
+  if (!selectedStock.value || !bars.value.length || !buyDate.value) return null;
+  const startIndex = bars.value.findIndex((item) => item.trade_date === buyDate.value);
+  if (startIndex < 0) return null;
+
+  const holdBars = bars.value.slice(startIndex);
+  const first = holdBars[0];
+  const buyPrice = Number(priceMode.value === "close" ? first.close : first.open);
+  if (!buyPrice || !Number.isFinite(buyPrice)) return null;
+
+  const points: HoldPoint[] = [];
+  const dailyReturns: number[] = [];
+  let peakValue = buyPrice;
+  let maxDrawdown = 0;
+  let maxGain = 0;
+  let maxLoss = 0;
+  let bestDay = -Infinity;
+  let worstDay = Infinity;
+
+  holdBars.forEach((bar, index) => {
+    const close = Number(bar.close);
+    const returnPct = (close / buyPrice - 1) * 100;
+    peakValue = Math.max(peakValue, close);
+    maxDrawdown = Math.min(maxDrawdown, close / peakValue - 1);
+    maxGain = Math.max(maxGain, returnPct);
+    maxLoss = Math.min(maxLoss, returnPct);
+    points.push({ date: bar.trade_date, close, returnPct });
+
+    if (index === 0) return;
+    const prevClose = Number(holdBars[index - 1].close);
+    const dailyReturn = prevClose ? close / prevClose - 1 : 0;
+    dailyReturns.push(dailyReturn);
+    const dailyPct = dailyReturn * 100;
+    bestDay = Math.max(bestDay, dailyPct);
+    worstDay = Math.min(worstDay, dailyPct);
+  });
+
+  const lastPrice = Number(holdBars[holdBars.length - 1].close);
+  const totalReturnPct = (lastPrice / buyPrice - 1) * 100;
+  const days = holdBars.length;
+  const naturalDays = Math.max(1, Math.round((Date.parse(points[points.length - 1].date) - Date.parse(points[0].date)) / 86400000));
+  const annualReturnPct = days > 1 ? (Math.pow(1 + totalReturnPct / 100, 252 / days) - 1) * 100 : 0;
+  const volatilityPct = dailyReturns.length > 1 ? (standardDeviation(dailyReturns) * Math.sqrt(252)) * 100 : 0;
+
+  return {
+    buyDate: buyDate.value,
+    lastDate: points[points.length - 1].date,
+    days,
+    naturalDays,
+    buyPrice,
+    lastPrice,
+    initialCapital: initialCapital.value,
+    currentValue: initialCapital.value * (1 + totalReturnPct / 100),
+    totalReturnPct,
+    annualReturnPct,
+    maxDrawdownPct: maxDrawdown * 100,
+    volatilityPct,
+    maxGainPct: maxGain,
+    maxLossPct: maxLoss,
+    bestDayPct: Number.isFinite(bestDay) ? bestDay : 0,
+    worstDayPct: Number.isFinite(worstDay) ? worstDay : 0,
+    points,
+    stockName: selectedStock.value.name,
+  };
+});
+
+const outputFormatText = computed(() => {
+  const mime = pickMime();
+  return mime.includes("mp4") ? "MP4" : "WebM";
+});
+
+const videoWidth = computed(() => (videoQuality.value === "4k" ? 2160 : videoQuality.value === "2k" ? 1440 : 1080));
+const videoHeight = computed(() => Math.round((videoWidth.value * 16) / 9));
+
+onMounted(async () => {
+  try {
+    stocks.value = await apiGet<Stock[]>("/stocks");
+    statusText.value = `${stocks.value.length} 只标的`;
+    const preferred = stocks.value.find((item) => item.symbol === "600519.SH") ?? stocks.value[0];
+    if (preferred) await selectStock(preferred);
+  } catch (error) {
+    errorMessage.value = errorMessageText(error);
+    statusText.value = "数据服务未连接";
+  }
+  startPreviewLoop();
+});
+
+onBeforeUnmount(() => {
+  stopPreviewLoop();
+  if (recorder && recorder.state !== "inactive") recorder.stop();
+  if (outputUrl.value) URL.revokeObjectURL(outputUrl.value);
+});
+
+watch([metrics, theme, videoSeconds, videoQuality], () => {
+  outputUrl.value = "";
+  outputBlob.value = null;
+  startPreviewLoop();
+});
+
+function standardDeviation(values: number[]) {
+  if (values.length < 2) return 0;
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  const variance = values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (values.length - 1);
+  return Math.sqrt(variance);
+}
+
+async function selectStock(stock: Stock) {
+  selectedStock.value = stock;
+  selectedSymbol.value = stock.symbol;
+  bars.value = [];
+  buyDate.value = "";
+  errorMessage.value = "";
+  copyStatus.value = "";
+
+  try {
+    const rows = await apiGet<Daily[]>(`/stocks/${stock.symbol}/bars?period=1d&limit=12000`);
+    if (!rows.length) {
+      statusText.value = "暂无日线数据";
+      return;
+    }
+    bars.value = rows;
+    const fallback = rows.find((item) => item.trade_date >= "2020-03-02")?.trade_date
+      ?? rows[Math.max(0, rows.length - 751)]?.trade_date
+      ?? rows[0].trade_date;
+    buyDate.value = fallback;
+    statusText.value = `本地日线库 ${rows.length} 条 · 最新 ${rows[rows.length - 1].trade_date}`;
+  } catch (error) {
+    errorMessage.value = errorMessageText(error);
+    statusText.value = "行情加载失败";
+  }
+}
+
+function onSymbolSelect(event: Event) {
+  const symbol = (event.target as HTMLSelectElement).value;
+  const stock = stocks.value.find((item) => item.symbol === symbol);
+  if (stock) void selectStock(stock);
+}
+
+async function syncCurrentStock() {
+  if (!selectedStock.value || syncing.value) return;
+  syncing.value = true;
+  syncStatus.value = "同步中";
+  errorMessage.value = "";
+  try {
+    await apiPost(`/stocks/${selectedStock.value.symbol}/sync?period=1d`);
+    await selectStock(selectedStock.value);
+    syncStatus.value = "已更新";
+  } catch (error) {
+    errorMessage.value = errorMessageText(error);
+    syncStatus.value = "同步失败";
+  } finally {
+    syncing.value = false;
+    setTimeout(() => {
+      syncStatus.value = "";
+    }, 2200);
+  }
+}
+
+function onBuyDateInput(event: Event) {
+  const value = (event.target as HTMLInputElement).value;
+  if (!value || !bars.value.length) return;
+  const next = bars.value.find((item) => item.trade_date >= value) ?? bars.value[bars.value.length - 1];
+  if (next) buyDate.value = next.trade_date;
+}
+
+function startPreviewLoop() {
+  stopPreviewLoop();
+  previewStart = performance.now();
+  const loop = (now: number) => {
+    const canvas = previewCanvas.value;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const elapsed = (now - previewStart) / 1000;
+    const duration = videoSeconds.value || 15;
+    const p = (elapsed % duration) / duration;
+    renderScene(ctx, canvas.width, canvas.height, p, metrics.value, theme.value);
+    previewRaf = requestAnimationFrame(loop);
+  };
+  previewRaf = requestAnimationFrame(loop);
+}
+
+function stopPreviewLoop() {
+  if (previewRaf) cancelAnimationFrame(previewRaf);
+  previewRaf = 0;
+}
+
+function startRecording() {
+  if (!metrics.value) return;
+  const canvas = recorderCanvas.value;
+  const ctx = canvas?.getContext("2d");
+  if (!canvas || !ctx || typeof MediaRecorder === "undefined") {
+    errorMessage.value = "当前浏览器不支持视频录制";
+    return;
+  }
+
+  const stream = canvas.captureStream(30);
+  const mime = pickMime();
+  const bitrate = videoQuality.value === "4k" ? 28_000_000 : videoQuality.value === "2k" ? 18_000_000 : 12_000_000;
+  const options: MediaRecorderOptions = { videoBitsPerSecond: bitrate };
+  if (mime) options.mimeType = mime;
+
+  try {
+    recorder = new MediaRecorder(stream, options);
+  } catch {
+    recorder = new MediaRecorder(stream);
+  }
+
+  recording.value = true;
+  progress.value = 0;
+  recordingFrames = [];
+  recordingStop = false;
+  const totalFrames = Math.max(30, Math.round((videoSeconds.value || 15) * 30));
+  let frame = 0;
+  let lastFrameAt = 0;
+
+  recorder.ondataavailable = (event) => {
+    if (event.data.size) recordingFrames.push(event.data);
+  };
+  recorder.onerror = () => {
+    recording.value = false;
+    errorMessage.value = "视频生成失败，可尝试更换浏览器";
+  };
+  recorder.onstop = () => {
+    const type = recorder?.mimeType || mime || "video/webm";
+    const blob = new Blob(recordingFrames, { type });
+    if (outputUrl.value) URL.revokeObjectURL(outputUrl.value);
+    outputBlob.value = blob;
+    outputExt.value = type.includes("mp4") ? "mp4" : "webm";
+    outputUrl.value = URL.createObjectURL(blob);
+    recording.value = false;
+    progress.value = 100;
+  };
+
+  const drawFrame = (now: number) => {
+    if (!recorder || recorder.state !== "recording" || recordingStop) return;
+    if (now - lastFrameAt < 1000 / 30) {
+      requestAnimationFrame(drawFrame);
+      return;
+    }
+    lastFrameAt = now;
+    const currentMetrics = metrics.value;
+    if (!currentMetrics) {
+      recorder.stop();
+      return;
+    }
+    renderScene(ctx, canvas.width, canvas.height, frame / totalFrames, currentMetrics, theme.value);
+    frame += 1;
+    progress.value = Math.min(99, Math.round((frame / totalFrames) * 100));
+    if (frame <= totalFrames) {
+      requestAnimationFrame(drawFrame);
+    } else {
+      recorder.stop();
+    }
+  };
+
+  recorder.start(200);
+  requestAnimationFrame(drawFrame);
+}
+
+function pickMime() {
+  if (typeof MediaRecorder === "undefined") return "";
+  const candidates = [
+    "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+    "video/mp4;codecs=avc1",
+    "video/mp4",
+    "video/webm;codecs=vp9,opus",
+    "video/webm;codecs=vp8,opus",
+    "video/webm",
+  ];
+  return candidates.find((item) => MediaRecorder.isTypeSupported(item)) ?? "";
+}
+
+function downloadVideo() {
+  if (!outputUrl.value || !selectedStock.value) return;
+  const anchor = document.createElement("a");
+  anchor.href = outputUrl.value;
+  anchor.download = `持有收益_${selectedStock.value.symbol}_${buyDate.value}.${outputExt.value}`;
+  anchor.click();
+}
+
+async function convertWithFfmpeg() {
+  if (!outputBlob.value || convertingMp4.value) return;
+  convertingMp4.value = true;
+  mp4Status.value = "正在加载 ffmpeg";
+  errorMessage.value = "";
+  let ffmpeg: FFmpeg | null = null;
+  try {
+    ffmpeg = new FFmpeg();
+    mp4Status.value = "正在加载编码核心";
+    await ffmpeg.load({
+      coreURL: await toBlobURL(coreUrl, "text/javascript"),
+      wasmURL: await toBlobURL(wasmUrl, "application/wasm"),
+    });
+    mp4Status.value = "正在转换 MP4";
+    ffmpeg.writeFile("input.webm", await fetchFile(outputBlob.value));
+    await ffmpeg.exec([
+      "-i",
+      "input.webm",
+      "-r",
+      "30",
+      "-t",
+      `${videoSeconds.value}`,
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-crf",
+      "20",
+      "-pix_fmt",
+      "yuv420p",
+      "-movflags",
+      "+faststart",
+      "output.mp4",
+    ]);
+    const data = await ffmpeg.readFile("output.mp4");
+    const blob = new Blob([data as BlobPart], { type: "video/mp4" });
+    if (outputUrl.value) URL.revokeObjectURL(outputUrl.value);
+    outputBlob.value = blob;
+    outputExt.value = "mp4";
+    outputUrl.value = URL.createObjectURL(blob);
+    mp4Status.value = "MP4 已生成";
+  } catch (error) {
+    errorMessage.value = errorMessageText(error);
+    mp4Status.value = "转换失败";
+  } finally {
+    if (ffmpeg) ffmpeg.terminate();
+    convertingMp4.value = false;
+    setTimeout(() => {
+      mp4Status.value = "";
+    }, 2600);
+  }
+}
+
+function downloadCover() {
+  const canvas = recorderCanvas.value;
+  const ctx = canvas?.getContext("2d");
+  const currentMetrics = metrics.value;
+  if (!canvas || !ctx || !currentMetrics) return;
+  renderScene(ctx, canvas.width, canvas.height, 1, currentMetrics, theme.value);
+  canvas.toBlob((blob) => {
+    if (!blob || !selectedStock.value) return;
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `持有收益封面_${selectedStock.value.symbol}_${buyDate.value}.jpg`;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, "image/jpeg", 0.92);
+}
+
+async function copyCaption() {
+  const currentMetrics = metrics.value;
+  if (!currentMetrics || !selectedStock.value) return;
+  const caption = [
+    `${formatYearMonthCN(currentMetrics.buyDate)}买入${formatCapitalShort(currentMetrics.initialCapital)}${selectedStock.value.name}，一直持有到现在：`,
+    `累计收益 ${formatSignedPct(currentMetrics.totalReturnPct)}`,
+    `年化收益 ${formatSignedPct(currentMetrics.annualReturnPct)}`,
+    `最大回撤 ${formatSignedPct(currentMetrics.maxDrawdownPct)}`,
+    `年化波动 ${formatSignedPct(currentMetrics.volatilityPct)}`,
+    `${formatDateCN(currentMetrics.buyDate)} - ${formatDateCN(currentMetrics.lastDate)}`,
+    "#长期持有 #收益曲线 #A股 #投资",
+  ].join("\n");
+
+  try {
+    await navigator.clipboard.writeText(caption);
+    copyStatus.value = "已复制";
+  } catch {
+    copyStatus.value = "复制失败";
+  }
+  setTimeout(() => {
+    copyStatus.value = "";
+  }, 1800);
+}
+
+function renderScene(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  progressValue: number,
+  currentMetrics: HoldMetrics | null,
+  themeKey: ThemeKey,
+) {
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.scale(width / 1080, height / 1920);
+  drawVideoFrame(ctx, progressValue, currentMetrics, THEMES[themeKey]);
+  ctx.restore();
+}
+
+function drawVideoFrame(
+  ctx: CanvasRenderingContext2D,
+  p: number,
+  currentMetrics: HoldMetrics | null,
+  theme: VideoTheme,
+) {
+  const bg = ctx.createLinearGradient(0, 0, 0, 1920);
+  bg.addColorStop(0, theme.bgTop);
+  bg.addColorStop(1, theme.bgBottom);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 1080, 1920);
+  drawStarfield(ctx, theme, p);
+
+  if (!currentMetrics) {
+    ctx.fillStyle = theme.text;
+    ctx.font = '700 44px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText("等待行情数据", 80, 300);
+    return;
+  }
+
+  const intro = easeOutCubic(phase(p, 0, 0.1));
+  const lineProgress = phase(p, 0.12, 0.4);
+  const statsProgress = easeOutCubic(phase(p, 0.44, 0.56));
+  const endProgress = easeInOutCubic(phase(p, 0.56, 0.76));
+  const returnColor = currentMetrics.totalReturnPct >= 0 ? theme.up : theme.down;
+
+  ctx.save();
+  ctx.globalAlpha = intro;
+  ctx.translate(0, 110);
+  drawHeader(ctx, currentMetrics, theme);
+  drawChart(ctx, currentMetrics, theme, lineProgress, returnColor, p);
+  drawStats(ctx, currentMetrics, theme, statsProgress);
+  drawFooter(ctx, theme);
+  ctx.restore();
+
+  if (endProgress > 0) drawEndCard(ctx, currentMetrics, theme, endProgress);
+}
+
+function drawStarfield(ctx: CanvasRenderingContext2D, theme: VideoTheme, p: number) {
+  const isNight = theme.bgTop === "#07151d" || theme.bgTop === "#071019";
+  if (!isNight) return;
+
+  const colors = ["#ffffff", "#d8f4ff", "#ffeac2", "#cfe7ff"];
+  for (let index = 0; index < 90; index += 1) {
+    const x = hashValue(index * 2 + 1) * 1080;
+    const y = hashValue(index * 2 + 2) * 1920;
+    const radius = 0.7 + hashValue(index * 3 + 3) * 2.1;
+    const speed = 0.6 + hashValue(index * 4 + 4) * 2.2;
+    const phase = hashValue(index * 5 + 5) * Math.PI * 2;
+    const twinkle = 0.5 + 0.5 * Math.sin(p * Math.PI * 2 * speed + phase);
+    const color = colors[index % colors.length];
+
+    ctx.save();
+    ctx.globalAlpha = 0.12 + 0.55 * twinkle;
+    ctx.fillStyle = color;
+    if (index % 23 === 0) {
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 10;
+    }
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawHeader(ctx: CanvasRenderingContext2D, metrics: HoldMetrics, theme: VideoTheme) {
+  ctx.fillStyle = theme.accent;
+  ctx.globalAlpha = 0.16;
+  ctx.beginPath();
+  ctx.arc(84, 128, 56, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  const title = `${formatYearMonthCN(metrics.buyDate)}买入${formatCapitalShort(metrics.initialCapital)}${metrics.stockName}`;
+  const titleSize = title.length > 18 ? 48 : title.length > 12 ? 58 : 68;
+  ctx.fillStyle = theme.text;
+  ctx.font = `800 ${titleSize}px "Microsoft YaHei", Arial, sans-serif`;
+  const titleLines = wrapText(ctx, title, 900);
+  titleLines.forEach((line, index) => {
+    ctx.fillText(line, 80, 178 + index * (titleSize + 12));
+  });
+
+  ctx.fillStyle = theme.text;
+  ctx.font = '700 44px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText("一直持有到现在，会怎样？", 82, 294);
+}
+
+function getSampledPoints(metrics: HoldMetrics) {
+  const key = `${metrics.buyDate}|${metrics.lastDate}|${metrics.points.length}`;
+  if (key !== sampledSeriesKey) {
+    sampledSeriesCache = downsample(metrics.points, 800);
+    sampledSeriesKey = key;
+  }
+  return sampledSeriesCache;
+}
+
+function drawChart(
+  ctx: CanvasRenderingContext2D,
+  metrics: HoldMetrics,
+  theme: VideoTheme,
+  lineProgress: number,
+  returnColor: string,
+  timeProgress: number,
+) {
+  const left = 80;
+  const right = 1000;
+  const top = 384;
+  const bottom = 1144;
+  const width = right - left;
+  const height = bottom - top;
+
+  ctx.fillStyle = theme.panel;
+  roundedPath(ctx, left - 16, top - 58, width + 32, height + 82, 28);
+  ctx.fill();
+  ctx.strokeStyle = theme.panelBorder;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = theme.muted;
+  ctx.font = '600 28px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText("累计收益曲线", left, top - 18);
+
+  const points = getSampledPoints(metrics);
+  const currentIndex = Math.min(
+    points.length - 1,
+    Math.max(0, Math.floor((points.length - 1) * lineProgress)),
+  );
+  const zoomK = easeInOutCubic(phase(timeProgress, 0.42, 0.56));
+  const baseWindow = Math.min(120, points.length);
+  const windowSize = Math.max(2, Math.round(baseWindow + (points.length - baseWindow) * zoomK));
+  const fillK = easeOutCubic(phase(timeProgress, 0.14, 0.32));
+  const windowStart = Math.max(0, currentIndex - windowSize + 1);
+  const windowEnd = currentIndex;
+  const windowPoints = points.slice(windowStart, windowEnd + 1);
+  const headX = left + width * (0.66 + 0.34 * zoomK);
+  const currentHead = left + (headX - left) * fillK;
+  const windowXOf = (index: number) =>
+    left + (index / Math.max(1, windowPoints.length - 1)) * (currentHead - left);
+  const axisXOf = (index: number) => left + (index / Math.max(1, windowPoints.length - 1)) * width;
+  const dateTicks = buildMonthlyTicks(windowPoints, windowPoints, Math.max(4, Math.floor(width / 180)));
+  const rawMin = Math.min(0, ...windowPoints.map((point) => point.returnPct));
+  const rawMax = Math.max(0, ...windowPoints.map((point) => point.returnPct));
+  const pad = Math.max((rawMax - rawMin) * 0.08, Math.max(Math.abs(rawMax), Math.abs(rawMin)) * 0.03, 1);
+  const min = rawMin - pad;
+  const max = rawMax + pad;
+  const ticks = niceTicks(min, max, 5);
+
+  ctx.save();
+  ctx.beginPath();
+  roundedPath(ctx, left - 16, top - 58, width + 32, height + 82, 28);
+  ctx.clip();
+
+  ctx.strokeStyle = theme.grid;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([10, 12]);
+  for (const tick of ticks) {
+    const y = top + height - ((tick - min) / (max - min)) * height;
+    ctx.beginPath();
+    ctx.moveTo(left - 20, y);
+    ctx.lineTo(right + 8, y);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  const yOf = (value: number) => top + height - ((value - min) / (max - min)) * height;
+  const zeroY = yOf(0);
+  ctx.strokeStyle = theme.accent;
+  ctx.lineWidth = 3;
+  ctx.setLineDash([16, 12]);
+  ctx.beginPath();
+  ctx.moveTo(left - 20, zeroY);
+  ctx.lineTo(right + 8, zeroY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (lineProgress > 0.01 && windowPoints.length > 1) {
+    const gradient = ctx.createLinearGradient(0, top, 0, bottom);
+    gradient.addColorStop(0, returnColorWithAlpha(returnColor, 0.28));
+    gradient.addColorStop(1, returnColorWithAlpha(returnColor, 0.01));
+
+    ctx.beginPath();
+    windowPoints.forEach((point, index) => {
+      const x = windowXOf(index);
+      const y = yOf(point.returnPct);
+      if (index === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    const lastVisibleIndex = windowPoints.length - 1;
+    ctx.lineTo(windowXOf(lastVisibleIndex), bottom);
+    ctx.lineTo(windowXOf(0), bottom);
+    ctx.closePath();
+    ctx.fillStyle = gradient;
+    ctx.fill();
+
+    ctx.lineWidth = 3;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    let pathColor = "";
+    let pathStarted = false;
+    for (let index = 1; index < windowPoints.length; index += 1) {
+      const previous = windowPoints[index - 1];
+      const point = windowPoints[index];
+      const color = point.returnPct >= 0 ? theme.up : theme.down;
+      const x = windowXOf(index);
+      const y = yOf(point.returnPct);
+      if (!pathStarted) {
+        ctx.beginPath();
+        ctx.moveTo(windowXOf(index - 1), yOf(previous.returnPct));
+        pathColor = color;
+        pathStarted = true;
+      } else if (color !== pathColor) {
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(windowXOf(index - 1), yOf(previous.returnPct));
+        pathColor = color;
+      }
+      ctx.strokeStyle = color;
+      ctx.lineTo(x, y);
+    }
+    if (pathStarted) ctx.stroke();
+
+    const currentPoint = points[currentIndex];
+    const currentX = windowXOf(windowPoints.length - 1);
+    const currentY = yOf(currentPoint.returnPct);
+    const currentValue = metrics.initialCapital * (1 + currentPoint.returnPct / 100);
+    const currentColor = currentPoint.returnPct >= 0 ? theme.up : theme.down;
+
+    const tailGradient = ctx.createLinearGradient(currentX - 52, currentY, currentX, currentY);
+    tailGradient.addColorStop(0, returnColorWithAlpha(currentColor, 0));
+    tailGradient.addColorStop(1, returnColorWithAlpha(currentColor, 0.6));
+    ctx.strokeStyle = tailGradient;
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(currentX - 52, currentY);
+    ctx.lineTo(currentX - 10, currentY);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.shadowColor = currentColor;
+    ctx.shadowBlur = 34;
+    ctx.fillStyle = currentColor;
+    ctx.beginPath();
+    ctx.arc(currentX, currentY, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.shadowColor = currentColor;
+    ctx.shadowBlur = 22;
+    ctx.beginPath();
+    ctx.arc(currentX, currentY, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.strokeStyle = returnColorWithAlpha(currentColor, 0.55);
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(currentX, currentY, 26, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const readoutX = Math.min(right - 348, headX + 40);
+    const readoutY = top + 16;
+    ctx.save();
+    ctx.shadowColor = theme.glow;
+    ctx.shadowBlur = 22;
+    ctx.fillStyle = theme.panel;
+    roundedPath(ctx, readoutX, readoutY, 330, 104, 20);
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = theme.panelBorder;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = theme.muted;
+    ctx.font = '600 26px "Microsoft YaHei", Arial, sans-serif';
+    ctx.textAlign = "left";
+    ctx.fillText("当前收益", readoutX + 20, readoutY + 40);
+    ctx.fillText("总资金", readoutX + 20, readoutY + 82);
+    ctx.textAlign = "right";
+    ctx.fillStyle = currentColor;
+    ctx.font = '800 34px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText(formatSignedPct(currentPoint.returnPct), readoutX + 310, readoutY + 42);
+    ctx.fillStyle = theme.text;
+    ctx.fillText(`¥${formatMoney(currentValue)}`, readoutX + 310, readoutY + 84);
+    ctx.textAlign = "left";
+
+    if (lineProgress > 0.94) {
+      ctx.fillStyle = theme.text;
+      ctx.font = '700 28px "Microsoft YaHei", Arial, sans-serif';
+      ctx.fillText("现在", currentX - 28, currentY + 52);
+    }
+
+    if (windowStart === 0) {
+      const first = windowPoints[0];
+      const firstX = windowXOf(0);
+      const firstY = yOf(first.returnPct);
+      ctx.fillStyle = theme.accent;
+      ctx.beginPath();
+      ctx.arc(firstX, firstY, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = theme.text;
+      ctx.font = '700 28px "Microsoft YaHei", Arial, sans-serif';
+      ctx.fillText("买入", firstX - 28, firstY + 52);
+    }
+  }
+
+  ctx.restore();
+
+  ctx.fillStyle = theme.muted;
+  ctx.font = '600 28px "Microsoft YaHei", Arial, sans-serif';
+  for (const tick of ticks) {
+    const y = top + height - ((tick - min) / (max - min)) * height;
+    ctx.fillText(formatTick(tick), left - 74, y + 10);
+  }
+
+  ctx.strokeStyle = theme.grid;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(left, bottom + 16);
+  ctx.lineTo(right, bottom + 16);
+  ctx.stroke();
+
+  ctx.fillStyle = theme.muted;
+  ctx.font = '600 26px "Microsoft YaHei", Arial, sans-serif';
+  for (const tick of dateTicks) {
+    let index = windowPoints.findIndex((point) => point.date >= tick.date);
+    if (index < 0) index = windowPoints.length - 1;
+    const x = axisXOf(index);
+    ctx.strokeStyle = theme.grid;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, bottom + 12);
+    ctx.lineTo(x, bottom + 20);
+    ctx.stroke();
+    ctx.textAlign = x < 110 ? "left" : x > right - 110 ? "right" : "center";
+    ctx.fillText(tick.label, x, bottom + 46);
+  }
+  ctx.textAlign = "left";
+}
+
+function drawStats(
+  ctx: CanvasRenderingContext2D,
+  metrics: HoldMetrics,
+  theme: VideoTheme,
+  statsProgress: number,
+) {
+  const cards = [
+    {
+      label: "累计收益",
+      value: formatSignedPct(metrics.totalReturnPct),
+      sub: `${formatMoney(metrics.currentValue)} / ${formatMoney(metrics.initialCapital)}`,
+      color: metrics.totalReturnPct >= 0 ? theme.up : theme.down,
+    },
+    {
+      label: "年化收益",
+      value: formatSignedPct(metrics.annualReturnPct),
+      sub: `持有 ${metrics.days} 个交易日`,
+      color: metrics.annualReturnPct >= 0 ? theme.up : theme.down,
+    },
+    {
+      label: "最大回撤",
+      value: formatSignedPct(metrics.maxDrawdownPct),
+      sub: `最大浮亏 ${formatSignedPct(metrics.maxLossPct)}`,
+      color: theme.down,
+    },
+    {
+      label: "年化波动",
+      value: formatSignedPct(metrics.volatilityPct),
+      sub: `最高浮盈 ${formatSignedPct(metrics.maxGainPct)}`,
+      color: theme.text,
+    },
+  ];
+
+  const cardWidth = 430;
+  const cardHeight = 164;
+  const gap = 40;
+  const startY = 1216;
+
+  cards.forEach((card, index) => {
+    const col = index % 2;
+    const row = Math.floor(index / 2);
+    const appear = clamp((statsProgress * 2.4 - index * 0.18), 0, 1);
+    const x = 80 + col * (cardWidth + gap);
+    const y = startY + row * (cardHeight + 26) + (1 - easeOutCubic(appear)) * 26;
+    ctx.save();
+    ctx.globalAlpha = appear;
+    ctx.fillStyle = theme.panel;
+    roundedPath(ctx, x, y, cardWidth, cardHeight, 24);
+    ctx.fill();
+    ctx.strokeStyle = theme.panelBorder;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = theme.muted;
+    ctx.font = '600 28px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText(card.label, x + 26, y + 44);
+    ctx.fillStyle = card.color;
+    ctx.font = '800 54px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText(card.value, x + 26, y + 108);
+    ctx.fillStyle = theme.muted;
+    ctx.font = '500 26px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText(card.sub, x + 26, y + 142);
+    ctx.restore();
+  });
+}
+
+function drawFooter(ctx: CanvasRenderingContext2D, theme: VideoTheme) {
+  ctx.fillStyle = theme.accent;
+  ctx.font = '700 32px "Microsoft YaHei", Arial, sans-serif';
+  ctx.textAlign = "center";
+  ctx.fillText("历史数据不构成投资建议", 540, 1640);
+  ctx.textAlign = "left";
+}
+
+function drawEndCard(
+  ctx: CanvasRenderingContext2D,
+  metrics: HoldMetrics,
+  theme: VideoTheme,
+  endProgress: number,
+) {
+  ctx.save();
+  ctx.fillStyle = `rgba(0,0,0,${0.62 * endProgress})`;
+  ctx.fillRect(0, 0, 1080, 1920);
+  ctx.globalAlpha = endProgress;
+
+  const y = 810 + (1 - easeOutCubic(endProgress)) * 80;
+  ctx.fillStyle = theme.panelSolid;
+  roundedPath(ctx, 90, y, 900, 620, 32);
+  ctx.fill();
+  ctx.strokeStyle = theme.panelBorder;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  ctx.fillStyle = theme.accent;
+  ctx.font = '700 34px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText("如果最大回撤发生的时候没有卖出", 150, y + 86);
+  ctx.fillStyle = theme.text;
+  ctx.font = '800 74px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText(formatSignedPct(metrics.maxDrawdownPct), 150, y + 188);
+  ctx.fillStyle = theme.muted;
+  ctx.font = '500 34px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText(`持有 ${metrics.days} 个交易日 · 年化波动 ${formatSignedPct(metrics.volatilityPct)}`, 150, y + 262);
+  ctx.fillStyle = metrics.totalReturnPct >= 0 ? theme.up : theme.down;
+  ctx.font = '800 76px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText(formatSignedPct(metrics.totalReturnPct), 150, y + 382);
+  ctx.fillStyle = theme.text;
+  ctx.font = '600 38px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText(`总资金 ${formatMoney(metrics.currentValue)}`, 150, y + 452);
+  ctx.fillStyle = theme.muted;
+  ctx.font = '500 34px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText("波动和收益，往往是一起发生的", 150, y + 520);
+  ctx.fillStyle = theme.accent;
+  ctx.fillText("历史数据不构成投资建议", 150, y + 588);
+  ctx.restore();
+}
+
+function formatDateCN(value: string) {
+  const [year, month, day] = value.split("-");
+  return `${year}年${Number(month)}月${Number(day)}日`;
+}
+
+function formatYearMonthCN(value: string) {
+  const [year, month] = value.split("-");
+  return `${year}年${Number(month)}月`;
+}
+
+function formatCapitalShort(value: number) {
+  if (value >= 10000) {
+    const wan = value / 10000;
+    const text = Number.isInteger(wan) ? wan.toFixed(0) : wan.toFixed(1);
+    return `${text}万`;
+  }
+  return `${Math.round(value)}元`;
+}
+
+function formatMoney(value: number) {
+  return new Intl.NumberFormat("zh-CN", {
+    maximumFractionDigits: 0,
+  }).format(value);
+}
+
+function formatSignedPct(value: number) {
+  const sign = value > 0 ? "+" : "";
+  return `${sign}${value.toFixed(2)}%`;
+}
+
+function formatTick(value: number) {
+  const sign = value > 0 ? "+" : "";
+  return `${sign}${value >= 100 || value <= -100 ? value.toFixed(0) : value.toFixed(1)}%`;
+}
+
+function errorMessageText(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function returnColorWithAlpha(color: string, alpha: number) {
+  const hex = color.replace("#", "");
+  const r = Number.parseInt(hex.slice(0, 2), 16);
+  const g = Number.parseInt(hex.slice(2, 4), 16);
+  const b = Number.parseInt(hex.slice(4, 6), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+function hashValue(value: number) {
+  const raw = Math.sin(value * 127.1 + 311.7) * 43758.5453;
+  return raw - Math.floor(raw);
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function phase(p: number, start: number, end: number) {
+  return clamp((p - start) / (end - start), 0, 1);
+}
+
+function easeOutCubic(t: number) {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function easeInOutCubic(t: number) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function niceTicks(min: number, max: number, count: number) {
+  const span = max - min || 1;
+  const step0 = span / count;
+  const magnitude = 10 ** Math.floor(Math.log10(step0));
+  const norm = step0 / magnitude;
+  const step = (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * magnitude;
+  const start = Math.ceil(min / step) * step;
+  const ticks: number[] = [];
+  for (let value = start; value <= max + step * 0.001; value += step) ticks.push(value);
+  return ticks;
+}
+
+function buildMonthlyTicks(
+  fullPoints: HoldPoint[],
+  sampledPoints: HoldPoint[],
+  maxTicks: number,
+) {
+  const monthly: Array<{ date: string; label: string }> = [];
+  if (!fullPoints.length) return monthly;
+
+  let currentMonth = fullPoints[0].date.slice(0, 7);
+  monthly.push({ date: fullPoints[0].date, label: currentMonth });
+
+  for (let index = 1; index < fullPoints.length; index += 1) {
+    const month = fullPoints[index].date.slice(0, 7);
+    if (month !== currentMonth) {
+      monthly.push({ date: fullPoints[index].date, label: month });
+      currentMonth = month;
+    }
+  }
+
+  const lastMonth = fullPoints[fullPoints.length - 1].date.slice(0, 7);
+  if (monthly[monthly.length - 1]?.label !== lastMonth) {
+    monthly.push({ date: fullPoints[fullPoints.length - 1].date, label: lastMonth });
+  }
+
+  if (monthly.length <= maxTicks || sampledPoints.length <= 1) return monthly;
+
+  const step = (monthly.length - 1) / (maxTicks - 1);
+  const sampled: Array<{ date: string; label: string }> = [];
+  for (let index = 0; index < maxTicks; index += 1) {
+    sampled.push(monthly[Math.round(index * step)]);
+  }
+  sampled[sampled.length - 1] = monthly[monthly.length - 1];
+  return sampled;
+}
+
+function downsample(points: HoldPoint[], max: number) {
+  if (points.length <= max) return points;
+  const step = (points.length - 1) / (max - 1);
+  const sampled: HoldPoint[] = [];
+  for (let index = 0; index < max; index += 1) {
+    sampled.push(points[Math.round(index * step)]);
+  }
+  sampled[sampled.length - 1] = points[points.length - 1];
+  return sampled;
+}
+
+function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
+  const lines: string[] = [];
+  let line = "";
+  for (const char of Array.from(text)) {
+    if (ctx.measureText(line + char).width <= maxWidth) {
+      line += char;
+    } else {
+      if (line) lines.push(line);
+      line = char;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function roundedPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+) {
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + width - r, y);
+  ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+  ctx.lineTo(x + width, y + height - r);
+  ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+  ctx.lineTo(x + r, y + height);
+  ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+</script>
+
+<style scoped>
+.video-maker {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+  align-items: start;
+}
+
+.studio-panel,
+.preview-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px;
+}
+
+.panel-head {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.panel-head h1 {
+  font-size: 22px;
+  margin: 0;
+}
+
+.status-badge {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+}
+
+.controls {
+  display: grid;
+  gap: 14px;
+}
+
+.control {
+  display: grid;
+  gap: 6px;
+}
+
+.control > span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.control input,
+.control select {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 14px;
+  height: 38px;
+  padding: 0 10px;
+  width: 100%;
+}
+
+.stock-control {
+  position: relative;
+}
+
+.stock-list {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(20, 30, 40, 0.14);
+  max-height: 280px;
+  overflow-y: auto;
+  position: absolute;
+  top: 68px;
+  width: 100%;
+  z-index: 20;
+}
+
+.stock-option {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--text);
+  display: flex;
+  height: 42px;
+  justify-content: space-between;
+  padding: 0 12px;
+  width: 100%;
+}
+
+.stock-option:last-child {
+  border-bottom: 0;
+}
+
+.stock-option:hover {
+  background: #f0f5f3;
+}
+
+.stock-option small {
+  color: var(--muted);
+}
+
+.segmented {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.segmented.three {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.segmented button {
+  background: #f3f5f7;
+  border: 1px solid var(--line);
+  color: var(--text);
+  height: 38px;
+}
+
+.segmented button.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.render-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.render-actions .primary {
+  background: var(--accent);
+  color: #ffffff;
+  min-width: 120px;
+}
+
+.render-actions .secondary {
+  background: #eef1f3;
+  color: var(--text);
+}
+
+.copy-status {
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.sync-status {
+  color: #2563eb;
+  font-size: 13px;
+}
+
+.mp4-status {
+  color: #7c3aed;
+  font-size: 13px;
+}
+
+.output-box {
+  align-items: center;
+  background: #f7faf9;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: flex;
+  gap: 12px;
+  margin-top: 14px;
+  min-height: 46px;
+  padding: 8px 12px;
+}
+
+.output-box span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.output-box .download {
+  margin-left: auto;
+}
+
+.progress-track {
+  background: #e5ebed;
+  border-radius: 999px;
+  flex: 1;
+  height: 8px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  background: var(--accent);
+  border-radius: inherit;
+  height: 100%;
+  transition: width 160ms linear;
+}
+
+.preview-panel {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+}
+
+.preview-shell {
+  aspect-ratio: 9 / 16;
+  background: #08141b;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  max-width: 320px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.preview-canvas {
+  display: block;
+  height: 100%;
+  width: 100%;
+}
+
+.metric-strip {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
+  width: 100%;
+}
+
+.metric-strip div {
+  background: #f8faf9;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.metric-strip span {
+  color: var(--muted);
+  display: block;
+  font-size: 12px;
+}
+
+.metric-strip strong {
+  display: block;
+  font-size: 16px;
+  margin-top: 4px;
+}
+
+.hidden-canvas {
+  height: 960px;
+  left: -2000px;
+  pointer-events: none;
+  position: fixed;
+  top: 0;
+  width: 540px;
+}
+
+.error {
+  color: #b42318;
+  font-size: 13px;
+  margin: 12px 0 0;
+}
+
+@media (max-width: 1100px) {
+  .video-maker {
+    grid-template-columns: 1fr;
+  }
+
+  .preview-shell {
+    max-width: 300px;
+  }
+}
+</style>

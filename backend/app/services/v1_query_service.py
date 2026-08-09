@@ -4,6 +4,15 @@ from datetime import date
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
+from app.core.constants import FACTOR_SET, FACTOR_VERSION, SCORE_VERSION
+from app.services.factor_cache_service import (
+    get_hot_trend_candidates_cache,
+    get_hot_trend_scored_candidates_cache,
+    get_ma5_pullback_backtest_cache,
+    set_hot_trend_candidates_cache,
+    set_hot_trend_scored_candidates_cache,
+    set_ma5_pullback_backtest_cache,
+)
 from app.services.hot_rank_service import hot_rank
 from app.models.v1 import (
     Asset,
@@ -26,13 +35,25 @@ def get_asset(db: Session, symbol: str) -> Asset | None:
     return db.get(Asset, symbol)
 
 
-def list_bars(db: Session, symbol: str, period: str, limit: int, adjust: str = "qfq") -> list[MarketBar]:
-    rows = db.scalars(
-        select(MarketBar)
-        .where(MarketBar.symbol == symbol, MarketBar.period == period, MarketBar.adjust == adjust)
-        .order_by(MarketBar.trade_date.desc())
-        .limit(limit)
-    ).all()
+def list_bars(
+    db: Session,
+    symbol: str,
+    period: str,
+    limit: int,
+    adjust: str = "qfq",
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> list[MarketBar]:
+    query = select(MarketBar).where(
+        MarketBar.symbol == symbol,
+        MarketBar.period == period,
+        MarketBar.adjust == adjust,
+    )
+    if start_date is not None:
+        query = query.where(MarketBar.trade_date >= start_date)
+    if end_date is not None:
+        query = query.where(MarketBar.trade_date <= end_date)
+    rows = db.scalars(query.order_by(MarketBar.trade_date.desc()).limit(limit)).all()
     return list(reversed(rows))
 
 
@@ -112,9 +133,13 @@ def list_score_rank(
 
 
 def list_hot_trend_candidates(db: Session, amount_limit: int = 100, hot_limit: int = 100) -> list[dict]:
+    cached = get_hot_trend_candidates_cache(amount_limit, hot_limit)
+    if cached is not None:
+        return cached
+
     trade_date = db.scalar(select(func.max(MarketBar.trade_date)).where(MarketBar.period == "1d", MarketBar.adjust == "qfq"))
     if trade_date is None:
-        return []
+        return set_hot_trend_candidates_cache(amount_limit, hot_limit, [])
 
     amount_rows = db.execute(
         select(MarketBar, Asset.name)
@@ -124,7 +149,7 @@ def list_hot_trend_candidates(db: Session, amount_limit: int = 100, hot_limit: i
         .limit(amount_limit)
     ).all()
     if not amount_rows:
-        return []
+        return set_hot_trend_candidates_cache(amount_limit, hot_limit, [])
 
     amount_rank = {bar.symbol: index for index, (bar, _) in enumerate(amount_rows, start=1)}
     amount_by_symbol = {bar.symbol: (bar, name) for bar, name in amount_rows}
@@ -132,15 +157,15 @@ def list_hot_trend_candidates(db: Session, amount_limit: int = 100, hot_limit: i
     hot_by_symbol = {row["symbol"]: row for row in hot_rows}
     symbols = [symbol for symbol in amount_rank if symbol in hot_by_symbol]
     if not symbols:
-        return []
+        return set_hot_trend_candidates_cache(amount_limit, hot_limit, [])
 
     factor_rows = db.scalars(
         select(FactorValue).where(
             FactorValue.symbol.in_(symbols),
             FactorValue.period == "1d",
             FactorValue.trade_date == trade_date,
-            FactorValue.factor_set == "core",
-            FactorValue.factor_version == "v1",
+            FactorValue.factor_set == FACTOR_SET,
+            FactorValue.factor_version == FACTOR_VERSION,
         )
     ).all()
     factors_by_symbol = {row.symbol: json.loads(row.values_json) for row in factor_rows}
@@ -149,7 +174,7 @@ def list_hot_trend_candidates(db: Session, amount_limit: int = 100, hot_limit: i
             ScoreSnapshot.symbol.in_(symbols),
             ScoreSnapshot.period == "1d",
             ScoreSnapshot.trade_date == trade_date,
-            ScoreSnapshot.score_version == "v1",
+            ScoreSnapshot.score_version == SCORE_VERSION,
         )
     ).all()
     scores_by_symbol = {row.symbol: row for row in scores}
@@ -209,7 +234,126 @@ def list_hot_trend_candidates(db: Session, amount_limit: int = 100, hot_limit: i
             }
         )
     result.sort(key=lambda row: (row["hot_rank"] or 9999, row["amount_rank"], row["symbol"]))
-    return result
+    return set_hot_trend_candidates_cache(amount_limit, hot_limit, result)
+
+
+def list_hot_trend_scored_candidates(
+    db: Session,
+    amount_limit: int = 100,
+    hot_limit: int = 100,
+    limit: int = 30,
+) -> list[dict]:
+    cached = get_hot_trend_scored_candidates_cache(amount_limit, hot_limit, limit)
+    if cached is not None:
+        return cached
+
+    trade_date = db.scalar(select(func.max(MarketBar.trade_date)).where(MarketBar.period == "1d", MarketBar.adjust == "qfq"))
+    if trade_date is None:
+        return set_hot_trend_scored_candidates_cache(amount_limit, hot_limit, limit, [])
+
+    amount_rows = db.execute(
+        select(MarketBar, Asset.name)
+        .join(Asset, Asset.symbol == MarketBar.symbol, isouter=True)
+        .where(MarketBar.trade_date == trade_date, MarketBar.period == "1d", MarketBar.adjust == "qfq")
+        .order_by(desc(MarketBar.amount), MarketBar.symbol)
+        .limit(amount_limit)
+    ).all()
+    if not amount_rows:
+        return set_hot_trend_scored_candidates_cache(amount_limit, hot_limit, limit, [])
+
+    amount_rank = {bar.symbol: index for index, (bar, _) in enumerate(amount_rows, start=1)}
+    amount_by_symbol = {bar.symbol: (bar, name) for bar, name in amount_rows}
+    hot_rows = hot_rank(hot_limit, db=db)
+    hot_by_symbol = {row["symbol"]: row for row in hot_rows}
+    symbols = [symbol for symbol in amount_rank if symbol in hot_by_symbol]
+    if not symbols:
+        return set_hot_trend_scored_candidates_cache(amount_limit, hot_limit, limit, [])
+
+    factor_rows = db.scalars(
+        select(FactorValue).where(
+            FactorValue.symbol.in_(symbols),
+            FactorValue.period == "1d",
+            FactorValue.trade_date == trade_date,
+            FactorValue.factor_set == FACTOR_SET,
+            FactorValue.factor_version == FACTOR_VERSION,
+        )
+    ).all()
+    factors_by_symbol = {row.symbol: json.loads(row.values_json) for row in factor_rows}
+    scores = db.scalars(
+        select(ScoreSnapshot).where(
+            ScoreSnapshot.symbol.in_(symbols),
+            ScoreSnapshot.period == "1d",
+            ScoreSnapshot.trade_date == trade_date,
+            ScoreSnapshot.score_version == SCORE_VERSION,
+        )
+    ).all()
+    scores_by_symbol = {row.symbol: row for row in scores}
+
+    result = []
+    for symbol in symbols:
+        bar, name = amount_by_symbol[symbol]
+        values = factors_by_symbol.get(symbol, {})
+        ma5 = _float_or_none(values.get("ma5"))
+        ma10 = _float_or_none(values.get("ma10"))
+        ma20 = _float_or_none(values.get("ma20"))
+        ma60 = _float_or_none(values.get("ma60"))
+        ma20_slope = _float_or_none(values.get("ma20_slope"))
+        ma60_slope = _float_or_none(values.get("ma60_slope"))
+        if None in (ma5, ma10, ma20, ma60, ma20_slope, ma60_slope) or ma20 == 0 or ma60 == 0:
+            continue
+        if not (float(bar.close) > ma20 and ma20 > ma60 and ma20_slope > 0):
+            continue
+
+        ma5_spread = ma5 / ma20 - 1
+        ma10_spread = ma10 / ma20 - 1
+        ma20_spread = ma20 / ma60 - 1
+        price_ma20_spread = float(bar.close) / ma20 - 1
+        high_60d_dist = _float_or_none(values.get("high_60d_dist"))
+        amount_ratio_20d = _float_or_none(values.get("amount_ratio_20d"))
+        trend_score = (
+            _range_score(ma5_spread, low=-0.02, high=0.04) * 0.15
+            + _range_score(ma10_spread, low=-0.02, high=0.04) * 0.10
+            + _range_score(ma20_spread, low=0.0, high=0.08) * 0.20
+            + _range_score(ma20_slope, low=0.0, high=0.05) * 0.20
+            + _range_score(ma60_slope, low=-0.01, high=0.03) * 0.10
+            + _range_score(high_60d_dist, low=-0.20, high=0.0) * 0.10
+            + _range_score(amount_ratio_20d, low=0.8, high=2.0) * 0.10
+            - _range_score(price_ma20_spread, low=0.12, high=0.25) * 0.05
+        )
+        score = scores_by_symbol.get(symbol)
+        hot = hot_by_symbol[symbol]
+        result.append(
+            {
+                "symbol": symbol,
+                "name": name or hot.get("name"),
+                "trade_date": trade_date,
+                "amount_rank": amount_rank[symbol],
+                "hot_rank": hot.get("rank"),
+                "close": bar.close,
+                "pct_chg": bar.pct_chg,
+                "amount": bar.amount,
+                "ma5": ma5,
+                "ma10": ma10,
+                "ma20": ma20,
+                "ma60": ma60,
+                "ma20_slope": ma20_slope,
+                "ma60_slope": ma60_slope,
+                "ma5_spread": ma5_spread,
+                "ma10_spread": ma10_spread,
+                "ma20_spread": ma20_spread,
+                "price_ma20_spread": price_ma20_spread,
+                "high_60d_dist": high_60d_dist,
+                "amount_ratio_20d": amount_ratio_20d,
+                "return_20d": values.get("return_20d"),
+                "trend_score": round(max(0, min(100, trend_score)), 6),
+                "score_trend": score.score_trend if score else None,
+                "total_score": score.total_score if score else None,
+                "rank_total": score.rank_total if score else None,
+            }
+        )
+
+    result.sort(key=lambda row: (-float(row["trend_score"] or 0), row["hot_rank"] or 9999, row["amount_rank"], row["symbol"]))
+    return set_hot_trend_scored_candidates_cache(amount_limit, hot_limit, limit, result[:limit])
 
 
 def ma5_pullback_backtest(
@@ -220,9 +364,14 @@ def ma5_pullback_backtest(
     recent_limit: int = 50,
     lookback_days: int = 500,
 ) -> dict:
+    cached = get_ma5_pullback_backtest_cache(amount_limit, hot_limit, hold_days, recent_limit, lookback_days)
+    if cached is not None:
+        return cached
+
     candidate_symbols = {row["symbol"] for row in list_hot_trend_candidates(db, amount_limit=amount_limit, hot_limit=hot_limit)}
     if not candidate_symbols:
-        return _empty_ma5_backtest(amount_limit, hot_limit, hold_days, lookback_days)
+        result = _empty_ma5_backtest(amount_limit, hot_limit, hold_days, lookback_days)
+        return set_ma5_pullback_backtest_cache(amount_limit, hot_limit, hold_days, recent_limit, lookback_days, result)
 
     trade_dates = list(
         reversed(
@@ -236,7 +385,8 @@ def ma5_pullback_backtest(
         )
     )
     if not trade_dates:
-        return _empty_ma5_backtest(amount_limit, hot_limit, hold_days, lookback_days)
+        result = _empty_ma5_backtest(amount_limit, hot_limit, hold_days, lookback_days)
+        return set_ma5_pullback_backtest_cache(amount_limit, hot_limit, hold_days, recent_limit, lookback_days, result)
 
     rows = db.execute(
         select(MarketBar, Asset.name)
@@ -250,13 +400,14 @@ def ma5_pullback_backtest(
         .order_by(MarketBar.symbol, MarketBar.trade_date)
     ).all()
     if not rows:
-        return _empty_ma5_backtest(amount_limit, hot_limit, hold_days, lookback_days)
+        result = _empty_ma5_backtest(amount_limit, hot_limit, hold_days, lookback_days)
+        return set_ma5_pullback_backtest_cache(amount_limit, hot_limit, hold_days, recent_limit, lookback_days, result)
 
     factors = db.scalars(
         select(FactorValue).where(
             FactorValue.period == "1d",
-            FactorValue.factor_set == "core",
-            FactorValue.factor_version == "v1",
+            FactorValue.factor_set == FACTOR_SET,
+            FactorValue.factor_version == FACTOR_VERSION,
             FactorValue.symbol.in_(candidate_symbols),
             FactorValue.trade_date.in_(trade_dates),
         )
@@ -308,11 +459,12 @@ def ma5_pullback_backtest(
             )
 
     if not trades:
-        return _empty_ma5_backtest(amount_limit, hot_limit, hold_days, lookback_days)
+        result = _empty_ma5_backtest(amount_limit, hot_limit, hold_days, lookback_days)
+        return set_ma5_pullback_backtest_cache(amount_limit, hot_limit, hold_days, recent_limit, lookback_days, result)
 
     returns = [trade["return_5d"] for trade in trades]
     recent_trades = sorted(trades, key=lambda row: (row["trade_date"], row["symbol"]), reverse=True)[:recent_limit]
-    return {
+    result = {
         "hold_days": hold_days,
         "amount_limit": amount_limit,
         "hot_limit": hot_limit,
@@ -326,6 +478,7 @@ def ma5_pullback_backtest(
         "latest_trade_date": max(trade["trade_date"] for trade in trades),
         "recent_trades": recent_trades,
     }
+    return set_ma5_pullback_backtest_cache(amount_limit, hot_limit, hold_days, recent_limit, lookback_days, result)
 
 
 def list_signals(db: Session, strategy: str, trade_date: date | None, limit: int) -> list[dict]:
@@ -392,6 +545,15 @@ def _float_or_none(value) -> float | None:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _range_score(value, low: float, high: float) -> float:
+    numeric = _float_or_none(value)
+    if numeric is None:
+        return 50.0
+    if high == low:
+        return 50.0
+    return max(0.0, min(100.0, (numeric - low) / (high - low) * 100))
 
 
 def _empty_ma5_backtest(amount_limit: int, hot_limit: int, hold_days: int, lookback_days: int) -> dict:

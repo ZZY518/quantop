@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlalchemy import Date, DateTime, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.constants import FACTOR_SET, FACTOR_VERSION, SCORE_VERSION
 from app.core.database import Base
 
 
@@ -63,8 +64,8 @@ class FactorValue(Base):
     symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
     period: Mapped[str] = mapped_column(String(16), primary_key=True, default="1d")
     trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
-    factor_set: Mapped[str] = mapped_column(String(64), primary_key=True, default="core")
-    factor_version: Mapped[str] = mapped_column(String(32), primary_key=True, default="v1")
+    factor_set: Mapped[str] = mapped_column(String(64), primary_key=True, default=FACTOR_SET)
+    factor_version: Mapped[str] = mapped_column(String(32), primary_key=True, default=FACTOR_VERSION)
     values_json: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
@@ -76,8 +77,8 @@ class ScoreSnapshot(Base):
     symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
     period: Mapped[str] = mapped_column(String(16), primary_key=True, default="1d")
     trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
-    score_version: Mapped[str] = mapped_column(String(32), primary_key=True, default="v1")
-    factor_set: Mapped[str] = mapped_column(String(64), nullable=False, default="core")
+    score_version: Mapped[str] = mapped_column(String(32), primary_key=True, default=SCORE_VERSION)
+    factor_set: Mapped[str] = mapped_column(String(64), nullable=False, default=FACTOR_SET)
     score_trend: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
     score_momentum: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
     score_liquidity: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
@@ -99,7 +100,7 @@ class StrategySignal(Base):
     signal: Mapped[str] = mapped_column(String(32), nullable=False)
     weight: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
     reason: Mapped[str | None] = mapped_column(String(255))
-    score_version: Mapped[str] = mapped_column(String(32), nullable=False, default="v1")
+    score_version: Mapped[str] = mapped_column(String(32), nullable=False, default=SCORE_VERSION)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
 
 

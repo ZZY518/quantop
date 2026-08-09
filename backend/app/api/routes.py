@@ -4,6 +4,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy import delete, desc, select
 from sqlalchemy.orm import Session
 
+from app.core.constants import FACTOR_SET, FACTOR_VERSION, SCORE_VERSION
 from app.core.database import SessionLocal, get_db
 from app.core.runtime_state import SUPPORTED_DATA_SOURCES, get_data_source, set_data_source
 from app.models.sync_log import SyncTaskLog
@@ -19,6 +20,10 @@ from app.schemas.v1 import (
     ScoreRankRead,
     StrategySignalRead,
 )
+from app.schemas.sector_fund import (
+    SectorFundIntradayRead,
+    SectorFundRankRead,
+)
 from app.services.v1_job_service import cancel_job, create_job
 from app.services.v1_query_service import (
     get_asset,
@@ -26,6 +31,7 @@ from app.services.v1_query_service import (
     list_assets,
     list_bars,
     list_factor_series,
+    list_hot_trend_scored_candidates,
     list_hot_trend_candidates,
     list_jobs,
     list_quotes,
@@ -34,7 +40,9 @@ from app.services.v1_query_service import (
     ma5_pullback_backtest,
 )
 from app.services.v1_legacy_bridge_service import run_listing_history_to_v1, run_rebuild_to_v1, run_sync_to_v1
+from app.services.sync_service import SyncService
 from app.services.hot_rank_service import hot_rank
+from app.services.sector_fund_flow_service import available_dates, intraday_series, latest_rank
 
 router = APIRouter()
 
@@ -71,29 +79,68 @@ def get_stock(symbol: str, db: Session = Depends(get_db)):
 def market_bars(
     symbol: str,
     period: str = Query(default="1d", pattern="^(1d|1w|1m)$"),
-    limit: int = Query(default=240, ge=1, le=2000),
+    limit: int = Query(default=240, ge=1, le=12000),
+    start_date: date | None = None,
+    end_date: date | None = None,
     db: Session = Depends(get_db),
 ):
-    return list_bars(db, symbol=symbol, period=period, limit=limit)
+    return list_bars(
+        db,
+        symbol=symbol,
+        period=period,
+        limit=limit,
+        start_date=start_date,
+        end_date=end_date,
+    )
 
 
 @router.get("/stocks/{symbol}/daily", response_model=list[MarketBarRead])
 def get_stock_daily(
     symbol: str,
-    limit: int = Query(default=120, ge=1, le=1000),
+    limit: int = Query(default=120, ge=1, le=12000),
+    start_date: date | None = None,
+    end_date: date | None = None,
     db: Session = Depends(get_db),
 ):
-    return list_bars(db, symbol=symbol, period="1d", limit=limit)
+    return list_bars(
+        db,
+        symbol=symbol,
+        period="1d",
+        limit=limit,
+        start_date=start_date,
+        end_date=end_date,
+    )
 
 
 @router.get("/stocks/{symbol}/bars", response_model=list[MarketBarRead])
 def get_stock_bars(
     symbol: str,
     period: str = Query(default="1d", pattern="^(1d|1w|1m)$"),
-    limit: int = Query(default=240, ge=1, le=2000),
+    limit: int = Query(default=240, ge=1, le=12000),
+    start_date: date | None = None,
+    end_date: date | None = None,
     db: Session = Depends(get_db),
 ):
-    return list_bars(db, symbol=symbol, period=period, limit=limit)
+    return list_bars(
+        db,
+        symbol=symbol,
+        period=period,
+        limit=limit,
+        start_date=start_date,
+        end_date=end_date,
+    )
+
+
+@router.post("/stocks/{symbol}/sync")
+def sync_stock_daily(
+    symbol: str,
+    period: str = Query(default="1d", pattern="^(1d|1w|1m)$"),
+    db: Session = Depends(get_db),
+):
+    if period != "1d":
+        raise HTTPException(status_code=400, detail="video page supports 1d bars only")
+    service = SyncService(db)
+    return service.sync_daily_for_video(symbol, end_date=date.today())
 
 
 @router.get("/market/quotes", response_model=list[MarketBarRead])
@@ -113,7 +160,7 @@ def get_market_rank(
     db: Session = Depends(get_db),
 ):
     if rank_type == "score":
-        return list_score_rank(db, period="1d", trade_date=None, score_version="v1", limit=limit)
+        return list_score_rank(db, period="1d", trade_date=None, score_version=SCORE_VERSION, limit=limit)
     rows = list_quotes(db, trade_date=None, period="1d", limit=5000)
     rows.sort(key=lambda row: float(row.get("pct_chg") or 0), reverse=True)
     return rows[:limit]
@@ -125,7 +172,7 @@ def get_factor_score_rank(
     limit: int = Query(default=50, ge=1, le=500),
     db: Session = Depends(get_db),
 ):
-    return list_score_rank(db, period=period, trade_date=None, score_version="v1", limit=limit)
+    return list_score_rank(db, period=period, trade_date=None, score_version=SCORE_VERSION, limit=limit)
 
 
 @router.get("/market/hot-trend-candidates")
@@ -136,6 +183,19 @@ def get_hot_trend_candidates(
 ):
     try:
         return list_hot_trend_candidates(db, amount_limit=amount_limit, hot_limit=hot_limit)
+    except DataSourceUnavailable as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/market/hot-trend-scored-candidates")
+def get_hot_trend_scored_candidates(
+    amount_limit: int = Query(default=100, ge=1, le=500),
+    hot_limit: int = Query(default=100, ge=1, le=200),
+    limit: int = Query(default=30, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    try:
+        return list_hot_trend_scored_candidates(db, amount_limit=amount_limit, hot_limit=hot_limit, limit=limit)
     except DataSourceUnavailable as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -160,23 +220,55 @@ def get_ma5_pullback_backtest(
 
 
 @router.get("/market/hot-rank")
-def get_market_hot_rank(limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db)):
+def get_market_hot_rank(
+    limit: int = Query(default=50, ge=1, le=200),
+    refresh: bool = False,
+    db: Session = Depends(get_db),
+):
     try:
-        return hot_rank(limit, db=db)
+        return hot_rank(limit, db=db, refresh=refresh)
     except DataSourceUnavailable as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/market/sector-funds/rank", response_model=SectorFundRankRead)
+def sector_fund_rank(
+    sector_type: str = Query(default="industry", pattern="^(industry|concept)$"),
+    window: str = Query(default="today", pattern="^(today|5d|10d)$"),
+    trade_date: date | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    return latest_rank(db, sector_type=sector_type, window=window, trade_date=trade_date, limit=limit)
+
+
+@router.get("/market/sector-funds/intraday", response_model=SectorFundIntradayRead)
+def sector_fund_intraday(
+    sector_type: str = Query(default="industry", pattern="^(industry|concept)$"),
+    trade_date: date | None = None,
+    db: Session = Depends(get_db),
+):
+    return intraday_series(db, sector_type=sector_type, trade_date=trade_date)
+
+
+@router.get("/market/sector-funds/dates", response_model=list[date])
+def sector_fund_dates(
+    sector_type: str = Query(default="industry", pattern="^(industry|concept)$"),
+    db: Session = Depends(get_db),
+):
+    return available_dates(db, sector_type)
+
+
 
 
 @router.get("/factors/series", response_model=list[FactorValueRead])
 def factor_series(
     symbol: str,
     period: str = Query(default="1d", pattern="^(1d|1w|1m)$"),
-    factor_set: str = "core",
-    factor_version: str = "v1",
     limit: int = Query(default=240, ge=1, le=2000),
     db: Session = Depends(get_db),
 ):
-    return list_factor_series(db, symbol, period, factor_set, factor_version, limit)
+    return list_factor_series(db, symbol, period, FACTOR_SET, FACTOR_VERSION, limit)
 
 
 @router.get("/stocks/{symbol}/chart")
@@ -187,7 +279,14 @@ def get_stock_chart(
     db: Session = Depends(get_db),
 ):
     bars = list_bars(db, symbol=symbol, period=period, limit=limit)
-    factors = list_factor_series(db, symbol=symbol, period=period, factor_set="core", factor_version="v1", limit=limit)
+    factors = list_factor_series(
+        db,
+        symbol=symbol,
+        period=period,
+        factor_set=FACTOR_SET,
+        factor_version=FACTOR_VERSION,
+        limit=limit,
+    )
     factor_by_date = {row["trade_date"]: row["values"] for row in factors}
     result = []
     for bar in bars:
@@ -223,7 +322,14 @@ def get_stock_bar_factors(
     limit: int = Query(default=240, ge=1, le=2000),
     db: Session = Depends(get_db),
 ):
-    rows = list_factor_series(db, symbol=symbol, period=period, factor_set="core", factor_version="v1", limit=limit)
+    rows = list_factor_series(
+        db,
+        symbol=symbol,
+        period=period,
+        factor_set=FACTOR_SET,
+        factor_version=FACTOR_VERSION,
+        limit=limit,
+    )
     result = []
     for row in rows:
         values = row["values"]
@@ -280,11 +386,10 @@ def get_stock_factors(
 def scores_rank(
     period: str = Query(default="1d", pattern="^(1d|1w|1m)$"),
     trade_date: date | None = None,
-    score_version: str = "v1",
     limit: int = Query(default=50, ge=1, le=1000),
     db: Session = Depends(get_db),
 ):
-    return list_score_rank(db, period=period, trade_date=trade_date, score_version=score_version, limit=limit)
+    return list_score_rank(db, period=period, trade_date=trade_date, score_version=SCORE_VERSION, limit=limit)
 
 
 @router.get("/strategies/signals", response_model=list[StrategySignalRead])

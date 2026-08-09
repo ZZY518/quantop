@@ -8,9 +8,22 @@ from app.data_sources.eastmoney_hot_rank_client import EastmoneyHotRankClient
 from app.core.constants import DEFAULT_ADJUST
 from app.models.daily import DwdStockDaily
 from app.models.stock import StockBasic
+from app.services.factor_cache_service import (
+    clear_derived_factor_analysis_cache,
+    get_hot_rank_cache,
+    set_hot_rank_cache,
+)
 
 
-def hot_rank(limit: int = 100, db: Session | None = None) -> list[dict]:
+def hot_rank(limit: int = 100, db: Session | None = None, refresh: bool = False) -> list[dict]:
+    if not refresh:
+        cached = get_hot_rank_cache(limit)
+        if cached is not None:
+            return cached
+
+    if refresh:
+        clear_derived_factor_analysis_cache()
+
     client = EastmoneyHotRankClient()
     fetched_at = datetime.now(timezone(timedelta(hours=8)))
     rows = client.get_hot_rank(limit=limit)
@@ -32,7 +45,7 @@ def hot_rank(limit: int = 100, db: Session | None = None) -> list[dict]:
                 names[symbol] = name
                 names[_plain_symbol(symbol)] = name
     quote_by_symbol = _load_latest_daily_quote_map(db, [row["symbol"] for row in rows]) if db is not None else {}
-    return [
+    result = [
         {
             **row,
             "name": names.get(row["symbol"])
@@ -64,6 +77,7 @@ def hot_rank(limit: int = 100, db: Session | None = None) -> list[dict]:
         }
         for row in rows
     ]
+    return set_hot_rank_cache(limit, result)
 
 
 def _plain_symbol(symbol: str) -> str:

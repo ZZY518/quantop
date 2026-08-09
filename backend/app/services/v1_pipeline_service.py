@@ -6,11 +6,8 @@ from decimal import Decimal
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.core.constants import FACTOR_SET, FACTOR_VERSION, SCORE_VERSION
 from app.models.v1 import BacktestEquity, BacktestPosition, BacktestRun, FactorValue, MarketBar, ScoreSnapshot, StrategySignal
-
-FACTOR_SET = "core"
-FACTOR_VERSION = "v1"
-SCORE_VERSION = "v1"
 
 
 def recompute_factors(db: Session, period: str = "1d") -> int:
