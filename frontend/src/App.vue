@@ -9,7 +9,7 @@
       </svg>
       <span>quantop</span>
     </RouterLink>
-    <nav>
+    <nav class="topnav">
       <RouterLink to="/sector-funds">板块资金</RouterLink>
       <RouterLink to="/">总览</RouterLink>
       <RouterLink to="/market">市场</RouterLink>
@@ -22,4 +22,11 @@
   <main>
     <RouterView />
   </main>
+  <nav class="tabbar">
+    <RouterLink to="/"><span class="tab-ico">🏠</span><span>总览</span></RouterLink>
+    <RouterLink to="/market"><span class="tab-ico">📈</span><span>市场</span></RouterLink>
+    <RouterLink to="/hot-rank"><span class="tab-ico">🔥</span><span>人气</span></RouterLink>
+    <RouterLink to="/sector-funds"><span class="tab-ico">💰</span><span>板块</span></RouterLink>
+    <RouterLink to="/video"><span class="tab-ico">🎬</span><span>视频</span></RouterLink>
+  </nav>
 </template>

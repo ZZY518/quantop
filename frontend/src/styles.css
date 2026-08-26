@@ -1287,3 +1287,111 @@ button.danger {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+/* ===== 移动端适配（底部 Tab + 触控优化）===== */
+.tabbar {
+  display: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  height: 58px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(14px);
+  border-top: 1px solid var(--line);
+  align-items: stretch;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.tabbar a {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.tabbar a.router-link-active {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.tab-ico {
+  font-size: 20px;
+  line-height: 1;
+}
+
+@media (max-width: 720px) {
+  /* 顶部导航横向滚动 */
+  .topnav {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    white-space: nowrap;
+    scrollbar-width: none;
+    flex: 1;
+    justify-content: flex-end;
+  }
+  .topnav::-webkit-scrollbar {
+    display: none;
+  }
+  .topnav a {
+    flex: 0 0 auto;
+  }
+
+  /* 底部 Tab 栏 */
+  .tabbar {
+    display: flex;
+  }
+  main {
+    padding-bottom: 86px;
+  }
+
+  /* 卡片与间距收紧 */
+  .section {
+    padding: 14px;
+  }
+  .page {
+    gap: 12px;
+  }
+  .section h1 {
+    font-size: 20px;
+  }
+
+  /* 表格触控优化 */
+  .table-wrap,
+  [class*="table"] {
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+
+  /* 触控目标最小尺寸 + 去点击高亮 */
+  button,
+  .btn,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button,
+  .btn {
+    min-height: 38px;
+  }
+
+  /* 行情卡片两列紧凑 */
+  .quote-strip,
+  .market-summary {
+    gap: 8px;
+  }
+}
+
+/* ===== 防宽表格撑破 grid 布局（业界标准 min-width:0 技巧）===== */
+.page > *,
+.stock-page > * {
+  min-width: 0;
+}
+
+.table-wrap {
+  max-width: 100%;
+}
