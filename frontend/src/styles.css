@@ -584,21 +584,21 @@ button.danger {
 
 /* Workspace polish */
 :root {
-  --bg: #eef2f6;
+  --bg: #f4f6f8;
   --panel: #ffffff;
-  --panel-soft: #f8fafc;
-  --line: #d8dee8;
-  --line-strong: #c8d1dd;
-  --text: #17202c;
-  --muted: #64748b;
-  --accent: #116a65;
-  --accent-strong: #0b514d;
-  --accent-soft: #e6f3f1;
-  --up: #d92d20;
-  --down: #16a34a;
-  --warning: #d92d20;
-  --danger: #b42318;
-  --shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 10px 28px rgba(15, 23, 42, 0.05);
+  --panel-soft: #fafbfc;
+  --line: #e3e7ec;
+  --line-strong: #d2d8df;
+  --text: #141a24;
+  --muted: #5f6b7a;
+  --accent: #4f46e5;
+  --accent-strong: #4338ca;
+  --accent-soft: #eef2ff;
+  --up: #e11d48;
+  --down: #059669;
+  --warning: #d97706;
+  --danger: #dc2626;
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 12px 32px rgba(15, 23, 42, 0.06);
 }
 
 body {

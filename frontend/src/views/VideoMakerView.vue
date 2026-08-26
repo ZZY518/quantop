@@ -7,14 +7,16 @@
       </div>
 
       <div class="controls">
-        <label class="control">
+        <div class="control stock-control">
           <span>股票</span>
+          <input v-model="stockSearch" class="stock-search" placeholder="搜索代码/名称" />
           <select :value="selectedSymbol" @change="onSymbolSelect">
-            <option v-for="item in stocks" :key="item.symbol" :value="item.symbol">
+            <option v-if="!filteredStockOptions.length" value="">未找到</option>
+            <option v-for="item in filteredStockOptions" :key="item.symbol" :value="item.symbol">
               {{ item.name }} {{ item.symbol }}
             </option>
           </select>
-        </label>
+        </div>
 
         <div class="control date-control">
           <span>买入日期</span>
@@ -149,11 +151,41 @@
             </button>
           </div>
         </div>
+
+        <div class="control timeline-control">
+          <span>节奏比例</span>
+          <div class="timeline-grid">
+            <label>
+              <span>开头</span>
+              <input type="range" min="2" max="20" step="1" v-model.number="introPct" />
+              <b class="phase-value">{{ phaseDisplay.intro }}%</b>
+            </label>
+            <label>
+              <span>曲线</span>
+              <input type="range" min="30" max="70" step="1" v-model.number="linePct" />
+              <b class="phase-value">{{ phaseDisplay.line }}%</b>
+            </label>
+            <label>
+              <span>统计</span>
+              <input type="range" min="10" max="35" step="1" v-model.number="statsPct" />
+              <b class="phase-value">{{ phaseDisplay.stats }}%</b>
+            </label>
+            <label>
+              <span>结尾</span>
+              <input type="range" min="5" max="30" step="1" v-model.number="endPct" />
+              <b class="phase-value">{{ phaseDisplay.end }}%</b>
+            </label>
+          </div>
+          <span class="timeline-hint">开头 {{ phaseDisplay.intro }}% · 曲线 {{ phaseDisplay.line }}% · 统计 {{ phaseDisplay.stats }}% · 结尾 {{ phaseDisplay.end }}% = 100%</span>
+        </div>
       </div>
 
       <div class="render-actions">
         <button class="primary" :disabled="!metrics || recording" @click="startRecording">
           {{ recording ? `生成中 ${progress}%` : "生成视频" }}
+        </button>
+        <button class="secondary" :disabled="!metrics || serverRendering" @click="startServerRender">
+          {{ serverRendering ? "服务端生成中" : "服务端生成" }}
         </button>
         <button class="secondary" :disabled="!selectedStock || syncing" @click="syncCurrentStock">
           {{ syncing ? "同步中" : "同步最新日线" }}
@@ -169,6 +201,15 @@
         <button class="secondary" :disabled="!metrics" @click="copyCaption">复制文案</button>
         <span v-if="copyStatus" class="copy-status">{{ copyStatus }}</span>
         <span v-if="syncStatus" class="sync-status">{{ syncStatus }}</span>
+        <span v-if="serverStatus" class="server-status">{{ serverStatus }}</span>
+      </div>
+
+      <div v-if="serverRendering" class="output-box server-output">
+        <div class="progress-track">
+          <div class="progress-fill" :style="{ width: `${serverProgressPercent}%` }"></div>
+        </div>
+        <span>{{ serverProgressPercent }}%</span>
+        <span v-if="serverStatus" class="server-status">{{ serverStatus }}</span>
       </div>
 
       <div v-if="recording || outputUrl" class="output-box">
@@ -180,12 +221,13 @@
         </template>
         <template v-else>
           <span class="output-done">{{ outputFormatText }} 已生成</span>
+          <span v-if="actualDurationText" class="duration-status">{{ actualDurationText }}</span>
           <button
             class="secondary"
-            :disabled="convertingMp4 || outputExt === 'mp4'"
+            :disabled="convertingMp4"
             @click="convertWithFfmpeg"
           >
-            {{ convertingMp4 ? "ffmpeg 转换中" : "ffmpeg 转 MP4" }}
+            {{ convertingMp4 ? "ffmpeg 转换中" : outputExt === "mp4" ? "MP4 标准化" : "ffmpeg 转 MP4" }}
           </button>
           <span v-if="mp4Status" class="mp4-status">{{ mp4Status }}</span>
           <button class="primary download" @click="downloadVideo">下载视频</button>
@@ -236,8 +278,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { apiGet, apiPost, type Daily, type Stock } from "@/lib/api";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { apiGet, apiPost, API_BASE, type Daily, type Stock } from "@/lib/api";
+import { useRoute } from "vue-router";
 import { FFmpeg } from "@ffmpeg/ffmpeg";
 import { fetchFile, toBlobURL } from "@ffmpeg/util";
 import coreUrl from "@ffmpeg/core?url";
@@ -342,7 +385,35 @@ const themeOptions: Array<{ value: ThemeKey; label: string }> = [
   { value: "tech", label: "科技" },
 ];
 
+declare global {
+  interface Window {
+    __renderVideoFrame?: (frameIndex: number, totalFrames: number) => string;
+    __videoRendererReady?: boolean;
+  }
+}
+
+type ServerJob = {
+  id: number;
+  status: string;
+  progress_done: number;
+  progress_total: number;
+  progress_message: string | null;
+  error_message: string | null;
+};
+
+const route = useRoute();
+const renderMode = route.query.render === "1";
+
+const filteredStockOptions = computed(() => {
+  const keyword = stockSearch.value.trim().toLowerCase();
+  if (!keyword) return stocks.value;
+  return stocks.value.filter(
+    (item) => item.name.toLowerCase().includes(keyword) || item.symbol.toLowerCase().includes(keyword),
+  );
+});
+
 const stocks = ref<Stock[]>([]);
+const stockSearch = ref("");
 const bars = ref<Daily[]>([]);
 const selectedStock = ref<Stock | null>(null);
 const selectedSymbol = ref("");
@@ -368,7 +439,16 @@ const statusText = ref("等待数据");
 const copyStatus = ref("");
 const syncStatus = ref("");
 const mp4Status = ref("");
+const actualDurationText = ref("");
 const dateHint = ref("");
+const serverRendering = ref(false);
+const serverStatus = ref("");
+const serverProgress = ref(0);
+const serverProgressTotal = ref(0);
+const introPct = ref(4);
+const linePct = ref(58);
+const statsPct = ref(22);
+const endPct = ref(15);
 
 const previewCanvas = ref<HTMLCanvasElement | null>(null);
 const recorderCanvas = ref<HTMLCanvasElement | null>(null);
@@ -486,15 +566,81 @@ const outputFormatText = computed(() => {
 const videoWidth = computed(() => (videoQuality.value === "4k" ? 2160 : videoQuality.value === "2k" ? 1440 : 1080));
 const videoHeight = computed(() => Math.round((videoWidth.value * 16) / 9));
 
+const serverProgressPercent = computed(() => {
+  if (!serverProgressTotal.value) return 0;
+  return Math.min(100, Math.round((serverProgress.value / serverProgressTotal.value) * 100));
+});
+
+const phaseTimeline = computed(() => {
+  const total = Math.max(1, introPct.value + linePct.value + statsPct.value + endPct.value);
+  const introEnd = introPct.value / total;
+  const lineEnd = introEnd + linePct.value / total;
+  const statsEnd = lineEnd + statsPct.value / total;
+  const endEnd = Math.min(1, statsEnd + endPct.value / total);
+  return {
+    introEnd,
+    lineStart: introEnd,
+    lineEnd,
+    statsStart: lineEnd,
+    statsEnd,
+    endStart: statsEnd,
+    endEnd,
+  };
+});
+
+const phaseDisplay = computed(() => {
+  const total = Math.max(1, introPct.value + linePct.value + statsPct.value + endPct.value);
+  const values = [
+    introPct.value / total * 100,
+    linePct.value / total * 100,
+    statsPct.value / total * 100,
+    endPct.value / total * 100,
+  ];
+  const rounded = values.map((value) => Math.round(value));
+  let diff = 100 - rounded.reduce((sum, value) => sum + value, 0);
+  if (diff !== 0) {
+    const index = values.indexOf(Math.max(...values));
+    rounded[index] += diff;
+  }
+  return {
+    intro: rounded[0],
+    line: rounded[1],
+    stats: rounded[2],
+    end: rounded[3],
+  };
+});
+
 onMounted(async () => {
   try {
     stocks.value = await apiGet<Stock[]>("/stocks");
     statusText.value = `${stocks.value.length} 只标的`;
     const preferred = stocks.value.find((item) => item.symbol === "600519.SH") ?? stocks.value[0];
-    if (preferred) await selectStock(preferred);
+    const requestedSymbol = String(route.query.symbol || "");
+    const initial = stocks.value.find((item) => item.symbol === requestedSymbol) ?? preferred;
+    if (initial) await selectStock(initial);
+    if (renderMode) {
+      applyRenderQuery();
+      await nextTick();
+      window.__renderVideoFrame = (frameIndex: number, totalFrames: number) => {
+        const canvas = recorderCanvas.value;
+        const ctx = canvas?.getContext("2d");
+        const currentMetrics = metrics.value;
+        if (!canvas || !ctx || !currentMetrics) return "";
+        const progressValue = Math.max(0, Math.min(1, frameIndex / Math.max(1, totalFrames - 1)));
+        renderScene(ctx, canvas.width, canvas.height, progressValue, currentMetrics, theme.value);
+        return canvas.toDataURL("image/png");
+      };
+      window.__videoRendererReady = true;
+      return;
+    }
   } catch (error) {
     errorMessage.value = errorMessageText(error);
     statusText.value = "数据服务未连接";
+    if (renderMode) {
+      window.__renderVideoFrame = () => "";
+      window.__videoRendererReady = true;
+      return;
+    }
   }
   startPreviewLoop();
 });
@@ -503,12 +649,23 @@ onBeforeUnmount(() => {
   stopPreviewLoop();
   if (recorder && recorder.state !== "inactive") recorder.stop();
   if (outputUrl.value) URL.revokeObjectURL(outputUrl.value);
+  delete window.__renderVideoFrame;
+  delete window.__videoRendererReady;
 });
 
 watch([metrics, theme, videoSeconds, videoQuality], () => {
   outputUrl.value = "";
   outputBlob.value = null;
-  startPreviewLoop();
+  actualDurationText.value = "";
+  if (!renderMode) startPreviewLoop();
+});
+
+watch(stockSearch, () => {
+  const matches = filteredStockOptions.value;
+  if (matches.length === 1 && matches[0].symbol !== selectedSymbol.value) {
+    selectedSymbol.value = matches[0].symbol;
+    void selectStock(matches[0]);
+  }
 });
 
 function standardDeviation(values: number[]) {
@@ -549,6 +706,7 @@ async function selectStock(stock: Stock) {
 function onSymbolSelect(event: Event) {
   const symbol = (event.target as HTMLSelectElement).value;
   const stock = stocks.value.find((item) => item.symbol === symbol);
+  stockSearch.value = "";
   if (stock) void selectStock(stock);
 }
 
@@ -579,8 +737,14 @@ async function syncListingHistory() {
   errorMessage.value = "";
   try {
     await apiPost(`/stocks/${selectedStock.value.symbol}/sync-listing-history`);
-    await selectStock(selectedStock.value);
-    await pickSinceListing();
+    const updatedStock = await apiGet<Stock>(`/stocks/${selectedStock.value.symbol}`);
+    await selectStock(updatedStock);
+    const first = bars.value[0];
+    if (first) {
+      buyDate.value = first.trade_date;
+      syncCalendarCursor(first.trade_date);
+      dateHint.value = "";
+    }
     syncStatus.value = "上市历史已同步";
   } catch (error) {
     errorMessage.value = errorMessageText(error);
@@ -591,6 +755,99 @@ async function syncListingHistory() {
       syncStatus.value = "";
     }, 2600);
   }
+}
+
+function applyRenderQuery() {
+  const query = route.query;
+  if (typeof query.buy_date === "string" && bars.value.some((item) => item.trade_date === query.buy_date)) {
+    buyDate.value = query.buy_date;
+    syncCalendarCursor(query.buy_date);
+  }
+  if (typeof query.initial_capital === "string") {
+    const capital = Number(query.initial_capital);
+    if (Number.isFinite(capital)) initialCapital.value = capital;
+  }
+  if (query.price_mode === "open") priceMode.value = "open";
+  if (typeof query.video_seconds === "string") {
+    const seconds = Number(query.video_seconds);
+    if (Number.isFinite(seconds)) videoSeconds.value = Math.max(5, Math.min(120, seconds));
+  }
+  if (typeof query.quality === "string" && ["1080", "2k", "4k"].includes(query.quality)) {
+    videoQuality.value = query.quality as "1080" | "2k" | "4k";
+  }
+  if (typeof query.theme === "string" && query.theme in THEMES) {
+    theme.value = query.theme as ThemeKey;
+  }
+  if (typeof query.intro_pct === "string") {
+    const value = Number(query.intro_pct);
+    if (Number.isFinite(value)) introPct.value = clamp(value, 2, 20);
+  }
+  if (typeof query.line_pct === "string") {
+    const value = Number(query.line_pct);
+    if (Number.isFinite(value)) linePct.value = clamp(value, 30, 70);
+  }
+  if (typeof query.stats_pct === "string") {
+    const value = Number(query.stats_pct);
+    if (Number.isFinite(value)) statsPct.value = clamp(value, 10, 35);
+  }
+  if (typeof query.end_pct === "string") {
+    const value = Number(query.end_pct);
+    if (Number.isFinite(value)) endPct.value = clamp(value, 5, 30);
+  }
+}
+
+async function startServerRender() {
+  if (!selectedStock.value || !buyDate.value || serverRendering.value) return;
+  serverRendering.value = true;
+  serverStatus.value = "提交服务端任务";
+  serverProgress.value = 0;
+  serverProgressTotal.value = 0;
+  errorMessage.value = "";
+  try {
+    const job = await apiPost<ServerJob>("/video/jobs", {
+      symbol: selectedStock.value.symbol,
+      buy_date: buyDate.value,
+      initial_capital: initialCapital.value,
+      price_mode: priceMode.value,
+      video_seconds: videoSeconds.value,
+      quality: videoQuality.value,
+      theme: theme.value,
+      intro_pct: introPct.value,
+      line_pct: linePct.value,
+      stats_pct: statsPct.value,
+      end_pct: endPct.value,
+    });
+    serverStatus.value = `任务已提交 #${job.id}`;
+    const result = await pollServerJob(job.id);
+    if (result.status === "succeeded") {
+      serverStatus.value = "服务端视频已生成";
+      const anchor = document.createElement("a");
+      anchor.href = `${API_BASE}/video/jobs/${job.id}/download`;
+      const safeStockName = (selectedStock.value.name || selectedStock.value.symbol).replace(/[\\/:*?"<>|]/g, "_");
+      anchor.download = `${safeStockName}_${selectedStock.value.symbol}_${buyDate.value}.mp4`;
+      anchor.click();
+    } else {
+      serverStatus.value = result.error_message ? `失败: ${result.error_message}` : "服务端渲染失败";
+    }
+  } catch (error) {
+    errorMessage.value = errorMessageText(error);
+    serverStatus.value = "服务端渲染失败";
+  } finally {
+    serverRendering.value = false;
+  }
+}
+
+async function pollServerJob(jobId: number): Promise<ServerJob> {
+  const attempts = 240;
+  for (let index = 0; index < attempts; index += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const job = await apiGet<ServerJob>(`/jobs/${jobId}`);
+    serverProgress.value = job.progress_done;
+    serverProgressTotal.value = job.progress_total;
+    if (job.progress_message) serverStatus.value = job.progress_message;
+    if (["succeeded", "failed", "canceled"].includes(job.status)) return job;
+  }
+  throw new Error("服务端渲染超时");
 }
 
 async function syncListingDate() {
@@ -660,7 +917,7 @@ async function pickSinceListing() {
 
   let listDate = selectedStock.value?.list_date;
   if (!listDate) {
-    await syncListingDate();
+    await syncListingHistory();
     listDate = selectedStock.value?.list_date;
   }
   if (!listDate) return;
@@ -741,6 +998,7 @@ function startRecording() {
     outputBlob.value = blob;
     outputExt.value = type.includes("mp4") ? "mp4" : "webm";
     outputUrl.value = URL.createObjectURL(blob);
+    void inspectRecording(blob);
     recording.value = false;
     progress.value = 100;
   };
@@ -792,6 +1050,34 @@ function downloadVideo() {
   anchor.click();
 }
 
+async function inspectRecording(blob: Blob) {
+  try {
+    const duration = await getBlobDuration(blob);
+    if (duration > 0) actualDurationText.value = `实际 ${duration.toFixed(1)} 秒`;
+  } catch {
+    actualDurationText.value = "";
+  }
+}
+
+function getBlobDuration(blob: Blob): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.muted = true;
+    video.playsInline = true;
+    video.onloadedmetadata = () => {
+      URL.revokeObjectURL(url);
+      resolve(Number.isFinite(video.duration) ? video.duration : 0);
+    };
+    video.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("无法读取视频时长"));
+    };
+    video.src = url;
+  });
+}
+
 async function convertWithFfmpeg() {
   if (!outputBlob.value || convertingMp4.value) return;
   convertingMp4.value = true;
@@ -799,6 +1085,14 @@ async function convertWithFfmpeg() {
   errorMessage.value = "";
   let ffmpeg: FFmpeg | null = null;
   try {
+    const sourceDuration = await getBlobDuration(outputBlob.value).catch(() => null);
+    const speedFactor =
+      sourceDuration && sourceDuration > 0 ? sourceDuration / videoSeconds.value : null;
+    const filter =
+      speedFactor && speedFactor > 1.02
+        ? `setpts=PTS/${speedFactor.toFixed(3)},fps=30`
+        : "fps=30";
+
     ffmpeg = new FFmpeg();
     mp4Status.value = "正在加载编码核心";
     await ffmpeg.load({
@@ -806,33 +1100,43 @@ async function convertWithFfmpeg() {
       wasmURL: await toBlobURL(wasmUrl, "application/wasm"),
     });
     mp4Status.value = "正在转换 MP4";
-    ffmpeg.writeFile("input.webm", await fetchFile(outputBlob.value));
-    await ffmpeg.exec([
+    const inputName = outputExt.value === "mp4" ? "input.mp4" : "input.webm";
+    ffmpeg.writeFile(inputName, await fetchFile(outputBlob.value));
+    const args: string[] = [
       "-i",
-      "input.webm",
+      inputName,
+      "-filter:v",
+      filter,
       "-r",
       "30",
-      "-t",
-      `${videoSeconds.value}`,
       "-c:v",
       "libx264",
       "-preset",
-      "veryfast",
+      "medium",
       "-crf",
-      "20",
+      "18",
       "-pix_fmt",
       "yuv420p",
+      "-profile:v",
+      "high",
       "-movflags",
       "+faststart",
-      "output.mp4",
-    ]);
+    ];
+    if (sourceDuration && sourceDuration > 0) {
+      args.push("-t", `${videoSeconds.value}`);
+    }
+    args.push("output.mp4");
+    await ffmpeg.exec(args);
     const data = await ffmpeg.readFile("output.mp4");
     const blob = new Blob([data as BlobPart], { type: "video/mp4" });
     if (outputUrl.value) URL.revokeObjectURL(outputUrl.value);
     outputBlob.value = blob;
     outputExt.value = "mp4";
     outputUrl.value = URL.createObjectURL(blob);
-    mp4Status.value = "MP4 已生成";
+    mp4Status.value =
+      sourceDuration && sourceDuration > videoSeconds.value
+        ? `MP4 已生成 · ${sourceDuration.toFixed(1)}s → ${videoSeconds.value}s`
+        : "MP4 已生成";
   } catch (error) {
     errorMessage.value = errorMessageText(error);
     mp4Status.value = "转换失败";
@@ -886,6 +1190,66 @@ async function copyCaption() {
   }, 1800);
 }
 
+const backgroundLayerCache = new Map<string, HTMLCanvasElement>();
+const starFieldCache: Array<{ x: number; y: number; radius: number; speed: number; phase: number; color: string }> = [];
+
+function getStarField() {
+  if (starFieldCache.length) return starFieldCache;
+  const colors = ["#ffffff", "#d8f4ff", "#ffeac2", "#cfe7ff"];
+  for (let index = 0; index < 90; index += 1) {
+    starFieldCache.push({
+      x: hashValue(index * 2 + 1) * 1080,
+      y: hashValue(index * 2 + 2) * 1920,
+      radius: 0.7 + hashValue(index * 3 + 3) * 2.1,
+      speed: 0.6 + hashValue(index * 4 + 4) * 2.2,
+      phase: hashValue(index * 5 + 5) * Math.PI * 2,
+      color: colors[index % colors.length],
+    });
+  }
+  return starFieldCache;
+}
+
+function getBackgroundLayer(themeKey: ThemeKey, width: number, height: number) {
+  const key = `${themeKey}:${width}:${height}`;
+  const cached = backgroundLayerCache.get(key);
+  if (cached) return cached;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const theme = THEMES[themeKey];
+    const gradient = ctx.createLinearGradient(0, 0, 0, height);
+    gradient.addColorStop(0, theme.bgTop);
+    gradient.addColorStop(1, theme.bgBottom);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, width, height);
+  }
+  backgroundLayerCache.set(key, canvas);
+  return canvas;
+}
+
+function drawBackground(ctx: CanvasRenderingContext2D, themeKey: ThemeKey, width: number, height: number) {
+  ctx.drawImage(getBackgroundLayer(themeKey, width, height), 0, 0, 1080, 1920);
+}
+
+function drawGlow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  color: string,
+  alpha: number,
+) {
+  const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
+  gradient.addColorStop(0, returnColorWithAlpha(color, alpha));
+  gradient.addColorStop(1, returnColorWithAlpha(color, 0));
+  ctx.fillStyle = gradient;
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function renderScene(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -898,7 +1262,7 @@ function renderScene(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   ctx.scale(width / 1080, height / 1920);
-  drawVideoFrame(ctx, progressValue, currentMetrics, THEMES[themeKey]);
+  drawVideoFrame(ctx, progressValue, currentMetrics, THEMES[themeKey], themeKey, width, height);
   ctx.restore();
 }
 
@@ -907,12 +1271,11 @@ function drawVideoFrame(
   p: number,
   currentMetrics: HoldMetrics | null,
   theme: VideoTheme,
+  themeKey: ThemeKey,
+  width: number,
+  height: number,
 ) {
-  const bg = ctx.createLinearGradient(0, 0, 0, 1920);
-  bg.addColorStop(0, theme.bgTop);
-  bg.addColorStop(1, theme.bgBottom);
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 1080, 1920);
+  drawBackground(ctx, themeKey, width, height);
   drawStarfield(ctx, theme, p);
 
   if (!currentMetrics) {
@@ -922,10 +1285,11 @@ function drawVideoFrame(
     return;
   }
 
-  const intro = easeOutCubic(phase(p, 0, 0.1));
-  const lineProgress = phase(p, 0.12, 0.4);
-  const statsProgress = easeOutCubic(phase(p, 0.44, 0.56));
-  const endProgress = easeInOutCubic(phase(p, 0.56, 0.76));
+  const timeline = phaseTimeline.value;
+  const intro = easeOutCubic(phase(p, 0, timeline.introEnd));
+  const lineProgress = phase(p, timeline.lineStart, timeline.lineEnd);
+  const statsProgress = easeOutCubic(phase(p, timeline.statsStart, timeline.statsEnd));
+  const endProgress = easeInOutCubic(phase(p, timeline.endStart, timeline.endEnd));
   const returnColor = currentMetrics.totalReturnPct >= 0 ? theme.up : theme.down;
 
   ctx.save();
@@ -944,28 +1308,16 @@ function drawStarfield(ctx: CanvasRenderingContext2D, theme: VideoTheme, p: numb
   const isNight = theme.bgTop === "#07151d" || theme.bgTop === "#071019";
   if (!isNight) return;
 
-  const colors = ["#ffffff", "#d8f4ff", "#ffeac2", "#cfe7ff"];
-  for (let index = 0; index < 90; index += 1) {
-    const x = hashValue(index * 2 + 1) * 1080;
-    const y = hashValue(index * 2 + 2) * 1920;
-    const radius = 0.7 + hashValue(index * 3 + 3) * 2.1;
-    const speed = 0.6 + hashValue(index * 4 + 4) * 2.2;
-    const phase = hashValue(index * 5 + 5) * Math.PI * 2;
-    const twinkle = 0.5 + 0.5 * Math.sin(p * Math.PI * 2 * speed + phase);
-    const color = colors[index % colors.length];
-
-    ctx.save();
+  const stars = getStarField();
+  for (const star of stars) {
+    const twinkle = 0.5 + 0.5 * Math.sin(p * Math.PI * 2 * star.speed + star.phase);
     ctx.globalAlpha = 0.12 + 0.55 * twinkle;
-    ctx.fillStyle = color;
-    if (index % 23 === 0) {
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 10;
-    }
+    ctx.fillStyle = star.color;
     ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
   }
+  ctx.globalAlpha = 1;
 }
 
 function drawHeader(ctx: CanvasRenderingContext2D, metrics: HoldMetrics, theme: VideoTheme) {
@@ -1030,10 +1382,13 @@ function drawChart(
     points.length - 1,
     Math.max(0, Math.floor((points.length - 1) * lineProgress)),
   );
-  const zoomK = easeInOutCubic(phase(timeProgress, 0.42, 0.56));
+  const timeline = phaseTimeline.value;
+  const lineStart = timeline.lineStart;
+  const lineEnd = timeline.lineEnd;
+  const zoomK = easeInOutCubic(phase(timeProgress, lineStart + (lineEnd - lineStart) * 0.25, lineEnd));
   const baseWindow = Math.min(120, points.length);
   const windowSize = Math.max(2, Math.round(baseWindow + (points.length - baseWindow) * zoomK));
-  const fillK = easeOutCubic(phase(timeProgress, 0.14, 0.32));
+  const fillK = easeOutCubic(phase(timeProgress, lineStart, lineStart + (lineEnd - lineStart) * 0.6));
   const windowStart = Math.max(0, currentIndex - windowSize + 1);
   const windowEnd = currentIndex;
   const windowPoints = points.slice(windowStart, windowEnd + 1);
@@ -1141,22 +1496,17 @@ function drawChart(
     ctx.lineTo(currentX - 10, currentY);
     ctx.stroke();
 
-    ctx.save();
-    ctx.shadowColor = currentColor;
-    ctx.shadowBlur = 34;
+    drawGlow(ctx, currentX, currentY, 46, currentColor, 0.55);
     ctx.fillStyle = currentColor;
     ctx.beginPath();
     ctx.arc(currentX, currentY, 20, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
 
+    drawGlow(ctx, currentX, currentY, 18, currentColor, 0.35);
     ctx.fillStyle = "#ffffff";
-    ctx.shadowColor = currentColor;
-    ctx.shadowBlur = 22;
     ctx.beginPath();
     ctx.arc(currentX, currentY, 9, 0, Math.PI * 2);
     ctx.fill();
-    ctx.shadowBlur = 0;
 
     ctx.strokeStyle = returnColorWithAlpha(currentColor, 0.55);
     ctx.lineWidth = 4;
@@ -1166,13 +1516,9 @@ function drawChart(
 
     const readoutX = Math.min(right - 348, headX + 40);
     const readoutY = top + 16;
-    ctx.save();
-    ctx.shadowColor = theme.glow;
-    ctx.shadowBlur = 22;
     ctx.fillStyle = theme.panel;
     roundedPath(ctx, readoutX, readoutY, 330, 104, 20);
     ctx.fill();
-    ctx.restore();
     ctx.strokeStyle = theme.panelBorder;
     ctx.lineWidth = 2;
     ctx.stroke();
@@ -1590,6 +1936,10 @@ function roundedPath(
   position: relative;
 }
 
+.stock-search {
+  margin-bottom: 6px;
+}
+
 .date-control {
   position: relative;
 }
@@ -1805,6 +2155,38 @@ function roundedPath(
   color: #ffffff;
 }
 
+.timeline-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.timeline-grid label {
+  align-items: center;
+  color: var(--muted);
+  display: grid;
+  font-size: 13px;
+  gap: 8px;
+  grid-template-columns: 48px 1fr 42px;
+}
+
+.phase-value {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.timeline-grid input {
+  accent-color: var(--accent);
+  cursor: pointer;
+  height: 18px;
+  width: 100%;
+}
+
+.timeline-hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .render-actions {
   align-items: center;
   display: flex;
@@ -1834,8 +2216,18 @@ function roundedPath(
   font-size: 13px;
 }
 
+.server-status {
+  color: #0f766e;
+  font-size: 13px;
+}
+
 .mp4-status {
   color: #7c3aed;
+  font-size: 13px;
+}
+
+.duration-status {
+  color: var(--muted);
   font-size: 13px;
 }
 

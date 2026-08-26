@@ -13,6 +13,7 @@ SUPPORTED_JOB_TYPES = {
     "recompute_scores",
     "generate_signals",
     "run_backtest",
+    "render_video",
 }
 
 
@@ -41,8 +42,11 @@ def cancel_job(db: Session, job_id: int) -> Job | None:
     return job
 
 
-def claim_next_job(db: Session) -> Job | None:
-    job = db.scalars(select(Job).where(Job.status == "pending").order_by(Job.created_at).limit(1)).first()
+def claim_next_job(db: Session, job_type: str | None = None) -> Job | None:
+    stmt = select(Job).where(Job.status == "pending")
+    if job_type:
+        stmt = stmt.where(Job.type == job_type)
+    job = db.scalars(stmt.order_by(Job.created_at).limit(1)).first()
     if job is None:
         return None
     job.status = "running"

@@ -1,5 +1,8 @@
 from datetime import date, datetime
+import json
+from pathlib import Path
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
 from sqlalchemy import delete, desc, select, text
 from sqlalchemy.orm import Session
 
@@ -40,6 +43,7 @@ from app.services.v1_query_service import (
 )
 from app.services.v1_legacy_bridge_service import run_listing_history_to_v1, run_rebuild_to_v1, run_sync_to_v1
 from app.services.sync_service import SyncService
+from app.services.video_render_service import VIDEO_ROOT
 from app.services.hot_rank_service import hot_rank
 from app.services.sector_fund_flow_service import available_dates, intraday_series, latest_rank
 
@@ -158,14 +162,18 @@ def sync_stock_listing_history(
     symbol: str,
     db: Session = Depends(get_db),
 ):
-    list_date = _resolve_stock_listing_date(db, symbol)
-    if list_date is None:
-        raise HTTPException(status_code=404, detail="listing date not found")
+    row = db.execute(
+        text("SELECT list_date FROM stock_basic WHERE symbol = :s"),
+        {"s": symbol},
+    ).first()
+    list_date = row[0] if row else None
+    if isinstance(list_date, str):
+        list_date = date.fromisoformat(list_date[:10])
     service = SyncService(db)
     try:
         return service.sync_listing_history_for_video(symbol, list_date)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @router.get("/market/quotes", response_model=list[MarketBarRead])
@@ -448,6 +456,34 @@ def jobs(limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get
     return list_jobs(db, limit)
 
 
+@router.post("/video/jobs", response_model=JobRead)
+def create_video_job(payload: dict, db: Session = Depends(get_db)):
+    try:
+        return create_job(db, "render_video", payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/video/jobs/{job_id}/download")
+def download_video_job(job_id: int, db: Session = Depends(get_db)):
+    job = db.get(Job, job_id)
+    if job is None or job.type != "render_video":
+        raise HTTPException(status_code=404, detail="video job not found")
+    if job.status != "succeeded":
+        raise HTTPException(status_code=409, detail=f"video job status is {job.status}")
+    video_path = VIDEO_ROOT / f"job-{job_id}" / "output.mp4"
+    if not video_path.is_file():
+        raise HTTPException(status_code=404, detail="video file not found")
+    payload = json.loads(job.payload_json)
+    symbol = str(payload.get("symbol") or f"job-{job_id}")
+    buy_date = str(payload.get("buy_date") or "")
+    asset = get_asset(db, symbol)
+    stock_name = asset.name if asset and asset.name else symbol
+    safe_name = "".join("_" if ch in "\\/:*?\"<>|" else ch for ch in stock_name)
+    filename = f"{safe_name}_{symbol}_{buy_date}.mp4" if buy_date else f"{safe_name}_{symbol}.mp4"
+    return FileResponse(video_path, media_type="video/mp4", filename=filename)
+
+
 @router.get("/sync/logs")
 def get_sync_logs(limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db)):
     logs = db.scalars(select(SyncTaskLog).order_by(desc(SyncTaskLog.start_time)).limit(limit)).all()
@@ -601,7 +637,8 @@ def _resolve_stock_listing_date(db: Session, symbol: str) -> date | None:
         {"s": symbol},
     ).first()
     if row and row[0]:
-        return row[0]
+        value = row[0]
+        return date.fromisoformat(value) if isinstance(value, str) else value
 
     service = SyncService(db)
     stock_rows = service.data_client.get_stock_basic()

@@ -4,8 +4,7 @@ from dataclasses import dataclass
 import json
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import select
-from sqlalchemy import func
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.data_sources.base import DataSourceClient
@@ -205,20 +204,42 @@ class SyncService:
         }
 
     def sync_listing_history_for_video(self, symbol: str, list_date: date | None) -> dict:
-        if list_date is None:
-            raise ValueError("listing date is not available")
+        if isinstance(list_date, str):
+            list_date = date.fromisoformat(list_date[:10])
+        start_date = list_date or date(1990, 12, 1)
         sync_result = self._sync_daily_for_symbols(
             [symbol],
-            start_date=list_date,
+            start_date=start_date,
             end_date=date.today(),
         )
         from app.services.v1_legacy_bridge_service import migrate_legacy_to_v1
 
         migrated = migrate_legacy_to_v1(self.db)
+
+        first_date = self.db.scalar(
+            select(func.min(DwdStockBar.trade_date)).where(
+                DwdStockBar.symbol == symbol,
+                DwdStockBar.period == "1d",
+                DwdStockBar.adjust == DEFAULT_ADJUST,
+            )
+        )
+        if first_date:
+            self.db.execute(
+                text("UPDATE stock_basic SET list_date = :d, updated_at = CURRENT_TIMESTAMP WHERE symbol = :s"),
+                {"d": first_date, "s": symbol},
+            )
+            self.db.execute(
+                text("UPDATE asset SET list_date = :d, updated_at = CURRENT_TIMESTAMP WHERE symbol = :s"),
+                {"d": first_date, "s": symbol},
+            )
+            self.db.commit()
+            list_date = first_date
+
         return {
             "rows": sync_result.total_rows,
             "changed_symbols": sync_result.changed_symbols,
             "migrated": migrated,
+            "list_date": list_date,
         }
 
     def sync_bar_factors(self, period: str = "1d", symbol: str | None = None) -> SyncTaskLog:

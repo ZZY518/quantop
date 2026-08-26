@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -7,6 +9,8 @@ from app.core.database import SessionLocal
 from app.models.sync_log import SyncTaskLog
 from app.models.v1 import Job
 from app.jobs.sector_fund_scheduler import create_sector_fund_scheduler
+
+logger = logging.getLogger(__name__)
 
 settings = get_settings()
 sector_fund_scheduler = None
@@ -62,6 +66,10 @@ def mark_interrupted_tasks() -> None:
             row.error_message = row.error_message or "backend restarted before job completed"
 
         if sync_logs or jobs:
-            db.commit()
+            try:
+                db.commit()
+            except Exception:
+                db.rollback()
+                logger.warning("could not mark interrupted tasks because the database is busy")
     finally:
         db.close()
