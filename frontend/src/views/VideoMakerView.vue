@@ -215,6 +215,35 @@
         </template>
       </div>
 
+      <section v-if="videoList.length" class="video-list-panel">
+        <div class="panel-head">
+          <h1>已生成视频</h1>
+          <span class="status-badge">{{ videoList.length }} 个</span>
+        </div>
+        <ul class="video-list">
+          <li v-for="item in videoList" :key="item.id">
+            <div class="video-item-info">
+              <strong>{{ item.stock_name }} {{ item.symbol }}</strong>
+              <span>{{ item.buy_date }} · {{ formatFileSize(item.size) }} · {{ formatDateTime(item.finished_at) }}</span>
+            </div>
+            <div class="video-item-actions">
+              <a
+                class="secondary"
+                :href="`${API_BASE}/video/jobs/${item.id}/download`"
+                :download="item.filename"
+              >下载</a>
+              <button
+                class="secondary danger"
+                :disabled="deletingId === item.id"
+                @click="deleteVideo(item)"
+              >
+                {{ deletingId === item.id ? "删除中" : "删除" }}
+              </button>
+            </div>
+          </li>
+        </ul>
+      </section>
+
       <p v-if="errorMessage" class="error">{{ errorMessage }}</p>
     </section>
 
@@ -260,7 +289,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { apiGet, apiPost, API_BASE, type Daily, type Stock } from "@/lib/api";
+import { apiDelete, apiGet, apiPost, API_BASE, type Daily, type Stock } from "@/lib/api";
 import { useRoute } from "vue-router";
 
 type ThemeKey = "dark" | "warm" | "tech";
@@ -378,6 +407,17 @@ type ServerJob = {
   error_message: string | null;
 };
 
+type VideoItem = {
+  id: number;
+  symbol: string;
+  buy_date: string;
+  stock_name: string;
+  filename: string;
+  size: number;
+  created_at: string | null;
+  finished_at: string | null;
+};
+
 const route = useRoute();
 const renderMode = route.query.render === "1";
 
@@ -416,6 +456,8 @@ const serverProgress = ref(0);
 const serverProgressTotal = ref(0);
 const serverVideoUrl = ref("");
 const serverVideoName = ref("");
+const videoList = ref<VideoItem[]>([]);
+const deletingId = ref(0);
 const introPct = ref(4);
 const linePct = ref(58);
 const statsPct = ref(22);
@@ -581,6 +623,7 @@ onMounted(async () => {
     const requestedSymbol = String(route.query.symbol || "");
     const initial = stocks.value.find((item) => item.symbol === requestedSymbol) ?? preferred;
     if (initial) await selectStock(initial);
+    loadVideos();
     if (renderMode) {
       applyRenderQuery();
       await nextTick();
@@ -789,6 +832,7 @@ async function startServerRender() {
       anchor.href = serverVideoUrl.value;
       anchor.download = serverVideoName.value;
       anchor.click();
+      loadVideos();
     } else {
       serverStatus.value = result.error_message ? `失败: ${result.error_message}` : "服务端渲染失败";
     }
@@ -811,6 +855,42 @@ async function pollServerJob(jobId: number): Promise<ServerJob> {
     if (["succeeded", "failed", "canceled"].includes(job.status)) return job;
   }
   throw new Error("服务端渲染超时");
+}
+
+async function loadVideos() {
+  try {
+    videoList.value = await apiGet<VideoItem[]>("/video/jobs");
+  } catch {
+    videoList.value = [];
+  }
+}
+
+async function deleteVideo(item: VideoItem) {
+  if (deletingId.value) return;
+  if (!window.confirm(`删除 ${item.stock_name} ${item.symbol} 的视频？`)) return;
+  deletingId.value = item.id;
+  try {
+    await apiDelete(`/video/jobs/${item.id}`);
+    videoList.value = videoList.value.filter((entry) => entry.id !== item.id);
+  } catch (error) {
+    errorMessage.value = errorMessageText(error);
+  } finally {
+    deletingId.value = 0;
+  }
+}
+
+function formatFileSize(bytes: number) {
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${bytes} B`;
+}
+
+function formatDateTime(iso: string | null) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 async function syncListingDate() {
@@ -2107,6 +2187,68 @@ function roundedPath(
   position: fixed;
   top: 0;
   width: 540px;
+}
+
+.video-list-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  grid-column: 1 / -1;
+  padding: 18px;
+}
+
+.video-list {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.video-list li {
+  align-items: center;
+  background: #f8faf9;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 10px 12px;
+}
+
+.video-item-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.video-item-info strong {
+  font-size: 14px;
+}
+
+.video-item-info span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.video-item-actions {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+.video-item-actions .secondary {
+  background: #eef1f3;
+  color: var(--text);
+  display: inline-block;
+  font-size: 13px;
+  padding: 6px 12px;
+  text-decoration: none;
+}
+
+.video-item-actions .danger {
+  color: #b42318;
 }
 
 .error {

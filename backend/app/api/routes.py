@@ -1,5 +1,6 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 import json
+import shutil
 from pathlib import Path
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
@@ -462,6 +463,53 @@ def create_video_job(payload: dict, db: Session = Depends(get_db)):
         return create_job(db, "render_video", payload)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/video/jobs", response_model=list[dict])
+def list_video_jobs(db: Session = Depends(get_db)):
+    jobs = db.scalars(
+        select(Job)
+        .where(Job.type == "render_video", Job.status == "succeeded")
+        .order_by(desc(Job.id))
+        .limit(100)
+    ).all()
+    items = []
+    for job in jobs:
+        video_path = VIDEO_ROOT / f"job-{job.id}" / "output.mp4"
+        if not video_path.is_file():
+            continue
+        payload = json.loads(job.payload_json)
+        symbol = str(payload.get("symbol") or "")
+        buy_date = str(payload.get("buy_date") or "")
+        asset = get_asset(db, symbol) if symbol else None
+        stock_name = asset.name if asset and asset.name else symbol
+        safe_name = "".join("_" if ch in "\\/:*?\"<>|" else ch for ch in stock_name)
+        filename = f"{safe_name}_{symbol}_{buy_date}.mp4" if buy_date else f"{safe_name}_{symbol}.mp4"
+        items.append({
+            "id": job.id,
+            "symbol": symbol,
+            "buy_date": buy_date,
+            "stock_name": stock_name,
+            "filename": filename,
+            "size": video_path.stat().st_size,
+            "created_at": job.created_at.replace(tzinfo=timezone.utc).isoformat() if job.created_at else None,
+            "finished_at": job.finished_at.replace(tzinfo=timezone.utc).isoformat() if job.finished_at else None,
+        })
+    return items
+
+
+@router.delete("/video/jobs/{job_id}")
+def delete_video_job(job_id: int, db: Session = Depends(get_db)):
+    job = db.get(Job, job_id)
+    if job is None or job.type != "render_video":
+        raise HTTPException(status_code=404, detail="video job not found")
+    job_dir = VIDEO_ROOT / f"job-{job_id}"
+    if job_dir.exists():
+        shutil.rmtree(job_dir, ignore_errors=True)
+    job.status = "deleted"
+    job.updated_at = datetime.utcnow()
+    db.commit()
+    return {"ok": True, "id": job_id}
 
 
 @router.get("/video/jobs/{job_id}/download")
