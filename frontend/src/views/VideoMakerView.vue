@@ -935,15 +935,41 @@ async function copyCaption() {
     "#长期持有 #收益曲线 #A股 #投资",
   ].join("\n");
 
-  try {
-    await navigator.clipboard.writeText(caption);
-    copyStatus.value = "已复制";
-  } catch {
-    copyStatus.value = "复制失败";
+  let ok = false;
+  // Clipboard API 仅在 https/localhost 下可用；http 环境走传统复制
+  if (window.isSecureContext && navigator.clipboard) {
+    try {
+      await navigator.clipboard.writeText(caption);
+      ok = true;
+    } catch {
+      ok = false;
+    }
   }
+  if (!ok) ok = copyTextLegacy(caption);
+
+  copyStatus.value = ok ? "已复制" : "复制失败";
   setTimeout(() => {
     copyStatus.value = "";
   }, 1800);
+}
+
+function copyTextLegacy(text: string) {
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.top = "-1000px";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  document.body.removeChild(textarea);
+  return ok;
 }
 
 const backgroundLayerCache = new Map<string, HTMLCanvasElement>();
