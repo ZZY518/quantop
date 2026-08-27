@@ -181,11 +181,8 @@
       </div>
 
       <div class="render-actions">
-        <button class="primary" :disabled="!metrics || recording" @click="startRecording">
-          {{ recording ? `生成中 ${progress}%` : "生成视频" }}
-        </button>
-        <button class="secondary" :disabled="!metrics || serverRendering" @click="startServerRender">
-          {{ serverRendering ? "服务端生成中" : "服务端生成" }}
+        <button class="primary" :disabled="!metrics || serverRendering" @click="startServerRender">
+          {{ serverRendering ? "服务端生成中" : "生成视频" }}
         </button>
         <button class="secondary" :disabled="!selectedStock || syncing" @click="syncCurrentStock">
           {{ syncing ? "同步中" : "同步最新日线" }}
@@ -210,28 +207,6 @@
         </div>
         <span>{{ serverProgressPercent }}%</span>
         <span v-if="serverStatus" class="server-status">{{ serverStatus }}</span>
-      </div>
-
-      <div v-if="recording || outputUrl" class="output-box">
-        <template v-if="recording">
-          <div class="progress-track">
-            <div class="progress-fill" :style="{ width: `${progress}%` }"></div>
-          </div>
-          <span>{{ progress }}%</span>
-        </template>
-        <template v-else>
-          <span class="output-done">{{ outputFormatText }} 已生成</span>
-          <span v-if="actualDurationText" class="duration-status">{{ actualDurationText }}</span>
-          <button
-            class="secondary"
-            :disabled="convertingMp4"
-            @click="convertWithFfmpeg"
-          >
-            {{ convertingMp4 ? "ffmpeg 转换中" : outputExt === "mp4" ? "MP4 标准化" : "ffmpeg 转 MP4" }}
-          </button>
-          <span v-if="mp4Status" class="mp4-status">{{ mp4Status }}</span>
-          <button class="primary download" @click="downloadVideo">下载视频</button>
-        </template>
       </div>
 
       <p v-if="errorMessage" class="error">{{ errorMessage }}</p>
@@ -281,10 +256,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { apiGet, apiPost, API_BASE, type Daily, type Stock } from "@/lib/api";
 import { useRoute } from "vue-router";
-import { FFmpeg } from "@ffmpeg/ffmpeg";
-import { fetchFile, toBlobURL } from "@ffmpeg/util";
-import coreUrl from "@ffmpeg/core?url";
-import wasmUrl from "@ffmpeg/core/wasm?url";
 
 type ThemeKey = "dark" | "warm" | "tech";
 
@@ -425,21 +396,13 @@ const priceMode = ref<"open" | "close">("close");
 const videoSeconds = ref(15);
 const videoQuality = ref<"1080" | "2k" | "4k">("1080");
 const theme = ref<ThemeKey>("dark");
-const recording = ref(false);
 const syncing = ref(false);
 const syncingListingHistory = ref(false);
 const syncingListingDate = ref(false);
-const convertingMp4 = ref(false);
-const progress = ref(0);
-const outputUrl = ref("");
-const outputBlob = ref<Blob | null>(null);
-const outputExt = ref("webm");
 const errorMessage = ref("");
 const statusText = ref("等待数据");
 const copyStatus = ref("");
 const syncStatus = ref("");
-const mp4Status = ref("");
-const actualDurationText = ref("");
 const dateHint = ref("");
 const serverRendering = ref(false);
 const serverStatus = ref("");
@@ -455,9 +418,6 @@ const recorderCanvas = ref<HTMLCanvasElement | null>(null);
 
 let previewRaf = 0;
 let previewStart = performance.now();
-let recorder: MediaRecorder | null = null;
-let recordingFrames: BlobPart[] = [];
-let recordingStop = false;
 let sampledSeriesCache: HoldPoint[] = [];
 let sampledSeriesKey = "";
 
@@ -558,11 +518,6 @@ const calendarCells = computed<Array<{ day: number; date: string; disabled: bool
   return cells;
 });
 
-const outputFormatText = computed(() => {
-  const mime = pickMime();
-  return mime.includes("mp4") ? "MP4" : "WebM";
-});
-
 const videoWidth = computed(() => (videoQuality.value === "4k" ? 2160 : videoQuality.value === "2k" ? 1440 : 1080));
 const videoHeight = computed(() => Math.round((videoWidth.value * 16) / 9));
 
@@ -647,16 +602,11 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   stopPreviewLoop();
-  if (recorder && recorder.state !== "inactive") recorder.stop();
-  if (outputUrl.value) URL.revokeObjectURL(outputUrl.value);
   delete window.__renderVideoFrame;
   delete window.__videoRendererReady;
 });
 
 watch([metrics, theme, videoSeconds, videoQuality], () => {
-  outputUrl.value = "";
-  outputBlob.value = null;
-  actualDurationText.value = "";
   if (!renderMode) startPreviewLoop();
 });
 
@@ -953,200 +903,6 @@ function startPreviewLoop() {
 function stopPreviewLoop() {
   if (previewRaf) cancelAnimationFrame(previewRaf);
   previewRaf = 0;
-}
-
-function startRecording() {
-  if (!metrics.value) return;
-  const canvas = recorderCanvas.value;
-  const ctx = canvas?.getContext("2d");
-  if (!canvas || !ctx || typeof MediaRecorder === "undefined") {
-    errorMessage.value = "当前浏览器不支持视频录制";
-    return;
-  }
-
-  const stream = canvas.captureStream(30);
-  const mime = pickMime();
-  const bitrate = videoQuality.value === "4k" ? 28_000_000 : videoQuality.value === "2k" ? 18_000_000 : 12_000_000;
-  const options: MediaRecorderOptions = { videoBitsPerSecond: bitrate };
-  if (mime) options.mimeType = mime;
-
-  try {
-    recorder = new MediaRecorder(stream, options);
-  } catch {
-    recorder = new MediaRecorder(stream);
-  }
-
-  recording.value = true;
-  progress.value = 0;
-  recordingFrames = [];
-  recordingStop = false;
-  const totalFrames = Math.max(30, Math.round((videoSeconds.value || 15) * 30));
-  let frame = 0;
-  let lastFrameAt = 0;
-
-  recorder.ondataavailable = (event) => {
-    if (event.data.size) recordingFrames.push(event.data);
-  };
-  recorder.onerror = () => {
-    recording.value = false;
-    errorMessage.value = "视频生成失败，可尝试更换浏览器";
-  };
-  recorder.onstop = () => {
-    const type = recorder?.mimeType || mime || "video/webm";
-    const blob = new Blob(recordingFrames, { type });
-    if (outputUrl.value) URL.revokeObjectURL(outputUrl.value);
-    outputBlob.value = blob;
-    outputExt.value = type.includes("mp4") ? "mp4" : "webm";
-    outputUrl.value = URL.createObjectURL(blob);
-    void inspectRecording(blob);
-    recording.value = false;
-    progress.value = 100;
-  };
-
-  const drawFrame = (now: number) => {
-    if (!recorder || recorder.state !== "recording" || recordingStop) return;
-    if (now - lastFrameAt < 1000 / 30) {
-      requestAnimationFrame(drawFrame);
-      return;
-    }
-    lastFrameAt = now;
-    const currentMetrics = metrics.value;
-    if (!currentMetrics) {
-      recorder.stop();
-      return;
-    }
-    renderScene(ctx, canvas.width, canvas.height, frame / totalFrames, currentMetrics, theme.value);
-    frame += 1;
-    progress.value = Math.min(99, Math.round((frame / totalFrames) * 100));
-    if (frame <= totalFrames) {
-      requestAnimationFrame(drawFrame);
-    } else {
-      recorder.stop();
-    }
-  };
-
-  recorder.start(200);
-  requestAnimationFrame(drawFrame);
-}
-
-function pickMime() {
-  if (typeof MediaRecorder === "undefined") return "";
-  const candidates = [
-    "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
-    "video/mp4;codecs=avc1",
-    "video/mp4",
-    "video/webm;codecs=vp9,opus",
-    "video/webm;codecs=vp8,opus",
-    "video/webm",
-  ];
-  return candidates.find((item) => MediaRecorder.isTypeSupported(item)) ?? "";
-}
-
-function downloadVideo() {
-  if (!outputUrl.value || !selectedStock.value) return;
-  const anchor = document.createElement("a");
-  anchor.href = outputUrl.value;
-  anchor.download = `持有收益_${selectedStock.value.symbol}_${buyDate.value}.${outputExt.value}`;
-  anchor.click();
-}
-
-async function inspectRecording(blob: Blob) {
-  try {
-    const duration = await getBlobDuration(blob);
-    if (duration > 0) actualDurationText.value = `实际 ${duration.toFixed(1)} 秒`;
-  } catch {
-    actualDurationText.value = "";
-  }
-}
-
-function getBlobDuration(blob: Blob): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(blob);
-    const video = document.createElement("video");
-    video.preload = "metadata";
-    video.muted = true;
-    video.playsInline = true;
-    video.onloadedmetadata = () => {
-      URL.revokeObjectURL(url);
-      resolve(Number.isFinite(video.duration) ? video.duration : 0);
-    };
-    video.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error("无法读取视频时长"));
-    };
-    video.src = url;
-  });
-}
-
-async function convertWithFfmpeg() {
-  if (!outputBlob.value || convertingMp4.value) return;
-  convertingMp4.value = true;
-  mp4Status.value = "正在加载 ffmpeg";
-  errorMessage.value = "";
-  let ffmpeg: FFmpeg | null = null;
-  try {
-    const sourceDuration = await getBlobDuration(outputBlob.value).catch(() => null);
-    const speedFactor =
-      sourceDuration && sourceDuration > 0 ? sourceDuration / videoSeconds.value : null;
-    const filter =
-      speedFactor && speedFactor > 1.02
-        ? `setpts=PTS/${speedFactor.toFixed(3)},fps=30`
-        : "fps=30";
-
-    ffmpeg = new FFmpeg();
-    mp4Status.value = "正在加载编码核心";
-    await ffmpeg.load({
-      coreURL: await toBlobURL(coreUrl, "text/javascript"),
-      wasmURL: await toBlobURL(wasmUrl, "application/wasm"),
-    });
-    mp4Status.value = "正在转换 MP4";
-    const inputName = outputExt.value === "mp4" ? "input.mp4" : "input.webm";
-    ffmpeg.writeFile(inputName, await fetchFile(outputBlob.value));
-    const args: string[] = [
-      "-i",
-      inputName,
-      "-filter:v",
-      filter,
-      "-r",
-      "30",
-      "-c:v",
-      "libx264",
-      "-preset",
-      "medium",
-      "-crf",
-      "18",
-      "-pix_fmt",
-      "yuv420p",
-      "-profile:v",
-      "high",
-      "-movflags",
-      "+faststart",
-    ];
-    if (sourceDuration && sourceDuration > 0) {
-      args.push("-t", `${videoSeconds.value}`);
-    }
-    args.push("output.mp4");
-    await ffmpeg.exec(args);
-    const data = await ffmpeg.readFile("output.mp4");
-    const blob = new Blob([data as BlobPart], { type: "video/mp4" });
-    if (outputUrl.value) URL.revokeObjectURL(outputUrl.value);
-    outputBlob.value = blob;
-    outputExt.value = "mp4";
-    outputUrl.value = URL.createObjectURL(blob);
-    mp4Status.value =
-      sourceDuration && sourceDuration > videoSeconds.value
-        ? `MP4 已生成 · ${sourceDuration.toFixed(1)}s → ${videoSeconds.value}s`
-        : "MP4 已生成";
-  } catch (error) {
-    errorMessage.value = errorMessageText(error);
-    mp4Status.value = "转换失败";
-  } finally {
-    if (ffmpeg) ffmpeg.terminate();
-    convertingMp4.value = false;
-    setTimeout(() => {
-      mp4Status.value = "";
-    }, 2600);
-  }
 }
 
 function downloadCover() {
@@ -2218,16 +1974,6 @@ function roundedPath(
 
 .server-status {
   color: #0f766e;
-  font-size: 13px;
-}
-
-.mp4-status {
-  color: #7c3aed;
-  font-size: 13px;
-}
-
-.duration-status {
-  color: var(--muted);
   font-size: 13px;
 }
 
