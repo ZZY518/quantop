@@ -201,12 +201,18 @@
         <span v-if="serverStatus" class="server-status">{{ serverStatus }}</span>
       </div>
 
-      <div v-if="serverRendering" class="output-box server-output">
-        <div class="progress-track">
-          <div class="progress-fill" :style="{ width: `${serverProgressPercent}%` }"></div>
-        </div>
-        <span>{{ serverProgressPercent }}%</span>
-        <span v-if="serverStatus" class="server-status">{{ serverStatus }}</span>
+      <div v-if="serverRendering || serverVideoUrl" class="output-box server-output">
+        <template v-if="serverRendering">
+          <div class="progress-track">
+            <div class="progress-fill" :style="{ width: `${serverProgressPercent}%` }"></div>
+          </div>
+          <span>{{ serverProgressPercent }}%</span>
+          <span v-if="serverStatus" class="server-status">{{ serverStatus }}</span>
+        </template>
+        <template v-else>
+          <span class="output-done">服务端视频已生成</span>
+          <a class="primary download" :href="serverVideoUrl" :download="serverVideoName">下载视频</a>
+        </template>
       </div>
 
       <p v-if="errorMessage" class="error">{{ errorMessage }}</p>
@@ -408,6 +414,8 @@ const serverRendering = ref(false);
 const serverStatus = ref("");
 const serverProgress = ref(0);
 const serverProgressTotal = ref(0);
+const serverVideoUrl = ref("");
+const serverVideoName = ref("");
 const introPct = ref(4);
 const linePct = ref(58);
 const statsPct = ref(22);
@@ -752,6 +760,8 @@ async function startServerRender() {
   serverStatus.value = "提交服务端任务";
   serverProgress.value = 0;
   serverProgressTotal.value = 0;
+  serverVideoUrl.value = "";
+  serverVideoName.value = "";
   errorMessage.value = "";
   try {
     const job = await apiPost<ServerJob>("/video/jobs", {
@@ -771,10 +781,13 @@ async function startServerRender() {
     const result = await pollServerJob(job.id);
     if (result.status === "succeeded") {
       serverStatus.value = "服务端视频已生成";
-      const anchor = document.createElement("a");
-      anchor.href = `${API_BASE}/video/jobs/${job.id}/download`;
       const safeStockName = (selectedStock.value.name || selectedStock.value.symbol).replace(/[\\/:*?"<>|]/g, "_");
-      anchor.download = `${safeStockName}_${selectedStock.value.symbol}_${buyDate.value}.mp4`;
+      serverVideoUrl.value = `${API_BASE}/video/jobs/${job.id}/download`;
+      serverVideoName.value = `${safeStockName}_${selectedStock.value.symbol}_${buyDate.value}.mp4`;
+      // 桌面/安卓：自动触发下载；iOS/微信被拦截时可用下方手动下载按钮
+      const anchor = document.createElement("a");
+      anchor.href = serverVideoUrl.value;
+      anchor.download = serverVideoName.value;
       anchor.click();
     } else {
       serverStatus.value = result.error_message ? `失败: ${result.error_message}` : "服务端渲染失败";
