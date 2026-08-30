@@ -6,7 +6,7 @@ BACKEND = ROOT / "backend"
 sys.path.insert(0, str(BACKEND))
 
 from app.core.database import SessionLocal  # noqa: E402
-from app.services.v1_fast_pipeline_service import run_fast_pipeline  # noqa: E402
+from app.services.fast_pipeline_service import run_fast_pipeline  # noqa: E402
 
 
 if __name__ == "__main__":

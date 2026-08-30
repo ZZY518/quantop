@@ -4,7 +4,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.v1 import Job, JobEvent
+from app.models.domain import Job, JobEvent
 
 SUPPORTED_JOB_TYPES = {
     "sync_assets",

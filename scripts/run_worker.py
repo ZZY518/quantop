@@ -8,9 +8,9 @@ BACKEND = ROOT / "backend"
 sys.path.insert(0, str(BACKEND))
 
 from app.core.database import SessionLocal  # noqa: E402
-from app.services.v1_job_service import add_event, claim_next_job  # noqa: E402
-from app.services.v1_fast_pipeline_service import generate_signals_fast, recompute_factors_fast, recompute_scores_fast, run_fast_pipeline  # noqa: E402
-from app.services.v1_pipeline_service import run_backtest  # noqa: E402
+from app.services.job_service import add_event, claim_next_job  # noqa: E402
+from app.services.fast_pipeline_service import generate_signals_fast, recompute_factors_fast, recompute_scores_fast, run_fast_pipeline  # noqa: E402
+from app.services.pipeline_service import run_backtest  # noqa: E402
 
 
 def main() -> None:

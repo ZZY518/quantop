@@ -12,6 +12,8 @@ logs/
 
 data/*.db
 data/*.db-*
+data/runtime_state.json
+*.log
 
 .env
 .env.*

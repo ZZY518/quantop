@@ -6,8 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.data_sources.eastmoney_hot_rank_client import EastmoneyHotRankClient
 from app.core.constants import DEFAULT_ADJUST
-from app.models.daily import DwdStockDaily
-from app.models.stock import StockBasic
+from app.models.domain import Asset, MarketBar
 from app.services.factor_cache_service import (
     clear_derived_factor_analysis_cache,
     get_hot_rank_cache,
@@ -36,9 +35,9 @@ def hot_rank(limit: int = 100, db: Session | None = None, refresh: bool = False)
         symbols = [row["symbol"] for row in rows]
         if symbols:
             stock_rows = db.execute(
-                select(StockBasic.symbol, StockBasic.name).where(
-                    (StockBasic.symbol.in_(symbols))
-                    | (func.substr(StockBasic.symbol, 1, 6).in_([_plain_symbol(symbol) for symbol in symbols]))
+                select(Asset.symbol, Asset.name).where(
+                    (Asset.symbol.in_(symbols))
+                    | (func.substr(Asset.symbol, 1, 6).in_([_plain_symbol(symbol) for symbol in symbols]))
                 )
             ).all()
             for symbol, name in stock_rows:
@@ -96,19 +95,19 @@ def _load_latest_daily_quote_map(db: Session, symbols: list[str]) -> dict[str, d
         return {}
 
     latest_subquery = (
-        select(DwdStockDaily.symbol, func.max(DwdStockDaily.trade_date).label("trade_date"))
-        .where(DwdStockDaily.symbol.in_(symbols), DwdStockDaily.adjust == DEFAULT_ADJUST)
-        .group_by(DwdStockDaily.symbol)
+        select(MarketBar.symbol, func.max(MarketBar.trade_date).label("trade_date"))
+        .where(MarketBar.symbol.in_(symbols), MarketBar.period == "1d", MarketBar.adjust == DEFAULT_ADJUST)
+        .group_by(MarketBar.symbol)
         .subquery()
     )
     rows = db.execute(
-        select(DwdStockDaily)
+        select(MarketBar)
         .join(
             latest_subquery,
-            (DwdStockDaily.symbol == latest_subquery.c.symbol)
-            & (DwdStockDaily.trade_date == latest_subquery.c.trade_date),
+            (MarketBar.symbol == latest_subquery.c.symbol)
+            & (MarketBar.trade_date == latest_subquery.c.trade_date),
         )
-        .where(DwdStockDaily.adjust == DEFAULT_ADJUST)
+        .where(MarketBar.period == "1d", MarketBar.adjust == DEFAULT_ADJUST)
     ).scalars().all()
 
     quote_map: dict[str, dict] = {}

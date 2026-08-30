@@ -22,20 +22,6 @@ class Asset(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
 
-class RawSnapshot(Base):
-    __tablename__ = "raw_snapshot"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    source: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    dataset: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
-    symbol: Mapped[str | None] = mapped_column(String(32), index=True)
-    period: Mapped[str | None] = mapped_column(String(16), index=True)
-    trade_date: Mapped[date | None] = mapped_column(Date, index=True)
-    payload: Mapped[str] = mapped_column(Text, nullable=False)
-    content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
-
-
 class MarketBar(Base):
     __tablename__ = "market_bar"
 

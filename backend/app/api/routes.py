@@ -2,18 +2,25 @@ from datetime import date, datetime, timezone
 import json
 import shutil
 from pathlib import Path
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from sqlalchemy import delete, desc, select, text
 from sqlalchemy.orm import Session
 
 from app.core.constants import FACTOR_SET, FACTOR_VERSION, SCORE_VERSION
 from app.core.database import SessionLocal, get_db
-from app.core.runtime_state import SUPPORTED_DATA_SOURCES, get_data_source, set_data_source
+from app.core.runtime_state import SUPPORTED_DATA_SOURCES, get_data_source, request_stop, set_data_source
+from app.core.ws_logs import log_broadcaster, publish_sync_log
 from app.models.sync_log import SyncTaskLog
 from app.data_sources.factory import DataSourceUnavailable
-from app.models.v1 import Job
-from app.schemas.v1 import (
+from app.models.domain import Job
+from app.models.scheduler_config import SchedulerConfig, SUPPORTED_TASK_TYPES
+from app.schemas.scheduler_config import (
+    SchedulerConfigCreate,
+    SchedulerConfigRead,
+    SchedulerConfigUpdate,
+)
+from app.schemas.domain import (
     AssetRead,
     BacktestRunRead,
     FactorValueRead,
@@ -23,12 +30,8 @@ from app.schemas.v1 import (
     ScoreRankRead,
     StrategySignalRead,
 )
-from app.schemas.sector_fund import (
-    SectorFundIntradayRead,
-    SectorFundRankRead,
-)
-from app.services.v1_job_service import cancel_job, create_job
-from app.services.v1_query_service import (
+from app.services.job_service import cancel_job, create_job
+from app.services.query_service import (
     get_asset,
     get_backtest,
     list_assets,
@@ -42,11 +45,11 @@ from app.services.v1_query_service import (
     list_signals,
     ma5_pullback_backtest,
 )
-from app.services.v1_legacy_bridge_service import run_listing_history_to_v1, run_rebuild_to_v1, run_sync_to_v1
+from app.services.sync_bridge_service import run_listing_history_task, run_rebuild_task, run_sync_task
 from app.services.sync_service import SyncService
 from app.services.video_render_service import VIDEO_ROOT
 from app.services.hot_rank_service import hot_rank
-from app.services.sector_fund_flow_service import available_dates, intraday_series, latest_rank
+from app.jobs.scheduler import reload_scheduler_jobs, scheduler_holder
 
 router = APIRouter()
 
@@ -164,7 +167,7 @@ def sync_stock_listing_history(
     db: Session = Depends(get_db),
 ):
     row = db.execute(
-        text("SELECT list_date FROM stock_basic WHERE symbol = :s"),
+        text("SELECT list_date FROM asset WHERE symbol = :s"),
         {"s": symbol},
     ).first()
     list_date = row[0] if row else None
@@ -175,6 +178,44 @@ def sync_stock_listing_history(
         return service.sync_listing_history_for_video(symbol, list_date)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.post("/sync/us-stock")
+def sync_us_stock(
+    symbol: str = Query(..., min_length=1, max_length=16),
+    years: int = Query(default=0, ge=0, le=50),
+    db: Session = Depends(get_db),
+):
+    service = SyncService(db)
+    start_date = date(date.today().year - years, 1, 1) if years and years > 0 else None
+    try:
+        return service.sync_us_stock(symbol, start_date=start_date)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except DataSourceUnavailable as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+def _normalize_cn_symbol(symbol: str) -> str:
+    code = symbol.strip().lower().split(".")[0].zfill(6)
+    if code.startswith(("6", "9")):
+        return f"{code}.SH"
+    return f"{code}.SZ"
+
+
+@router.post("/sync/cn-stock")
+def sync_cn_stock(
+    symbol: str = Query(..., min_length=1, max_length=16),
+    db: Session = Depends(get_db),
+):
+    service = SyncService(db)
+    try:
+        return service.sync_cn_stock(symbol)
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @router.get("/market/quotes", response_model=list[MarketBarRead])
@@ -263,36 +304,6 @@ def get_market_hot_rank(
         return hot_rank(limit, db=db, refresh=refresh)
     except DataSourceUnavailable as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-
-@router.get("/market/sector-funds/rank", response_model=SectorFundRankRead)
-def sector_fund_rank(
-    sector_type: str = Query(default="industry", pattern="^(industry|concept)$"),
-    window: str = Query(default="today", pattern="^(today|5d|10d)$"),
-    trade_date: date | None = None,
-    limit: int = Query(default=100, ge=1, le=500),
-    db: Session = Depends(get_db),
-):
-    return latest_rank(db, sector_type=sector_type, window=window, trade_date=trade_date, limit=limit)
-
-
-@router.get("/market/sector-funds/intraday", response_model=SectorFundIntradayRead)
-def sector_fund_intraday(
-    sector_type: str = Query(default="industry", pattern="^(industry|concept)$"),
-    trade_date: date | None = None,
-    db: Session = Depends(get_db),
-):
-    return intraday_series(db, sector_type=sector_type, trade_date=trade_date)
-
-
-@router.get("/market/sector-funds/dates", response_model=list[date])
-def sector_fund_dates(
-    sector_type: str = Query(default="industry", pattern="^(industry|concept)$"),
-    db: Session = Depends(get_db),
-):
-    return available_dates(db, sector_type)
-
-
 
 
 @router.get("/factors/series", response_model=list[FactorValueRead])
@@ -457,6 +468,70 @@ def jobs(limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get
     return list_jobs(db, limit)
 
 
+@router.get("/scheduler/configs", response_model=list[SchedulerConfigRead])
+def list_scheduler_configs(db: Session = Depends(get_db)):
+    return db.scalars(select(SchedulerConfig).order_by(SchedulerConfig.id)).all()
+
+
+@router.get("/scheduler/task-types")
+def list_scheduler_task_types():
+    return {"task_types": sorted(SUPPORTED_TASK_TYPES.keys())}
+
+
+@router.post("/scheduler/configs", response_model=SchedulerConfigRead)
+def create_scheduler_config(payload: SchedulerConfigCreate, db: Session = Depends(get_db)):
+    payload.validate_task_type()
+    existing = db.scalar(select(SchedulerConfig).where(SchedulerConfig.name == payload.name))
+    if existing is not None:
+        raise HTTPException(status_code=400, detail=f"config name already exists: {payload.name}")
+    config = SchedulerConfig(
+        name=payload.name,
+        task_type=payload.task_type,
+        cron=payload.cron,
+        enabled=payload.enabled,
+        payload_json=json.dumps(payload.payload_json, ensure_ascii=False),
+        description=payload.description,
+    )
+    db.add(config)
+    db.commit()
+    db.refresh(config)
+    reload_scheduler_jobs(scheduler_holder)
+    return config
+
+
+@router.put("/scheduler/configs/{config_id}", response_model=SchedulerConfigRead)
+def update_scheduler_config(
+    config_id: int,
+    payload: SchedulerConfigUpdate,
+    db: Session = Depends(get_db),
+):
+    config = db.get(SchedulerConfig, config_id)
+    if config is None:
+        raise HTTPException(status_code=404, detail="config not found")
+    updates = payload.model_dump(exclude_unset=True)
+    if "payload_json" in updates and updates["payload_json"] is not None:
+        updates["payload_json"] = json.dumps(updates["payload_json"], ensure_ascii=False)
+    for key, value in updates.items():
+        if value is not None:
+            setattr(config, key, value)
+    config.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(config)
+    reload_scheduler_jobs(scheduler_holder)
+    return config
+
+
+@router.delete("/scheduler/configs/{config_id}")
+def delete_scheduler_config(config_id: int, db: Session = Depends(get_db)):
+    config = db.get(SchedulerConfig, config_id)
+    if config is None:
+        raise HTTPException(status_code=404, detail="config not found")
+    db.delete(config)
+    db.commit()
+    reload_scheduler_jobs(scheduler_holder)
+    return {"deleted": True, "id": config_id}
+
+
 @router.post("/video/jobs", response_model=JobRead)
 def create_video_job(payload: dict, db: Session = Depends(get_db)):
     try:
@@ -532,6 +607,11 @@ def download_video_job(job_id: int, db: Session = Depends(get_db)):
     return FileResponse(video_path, media_type="video/mp4", filename=filename)
 
 
+@router.websocket("/ws/sync-logs")
+async def ws_sync_logs(websocket: WebSocket):
+    await log_broadcaster.connect(websocket)
+
+
 @router.get("/sync/logs")
 def get_sync_logs(limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db)):
     logs = db.scalars(select(SyncTaskLog).order_by(desc(SyncTaskLog.start_time)).limit(limit)).all()
@@ -572,6 +652,12 @@ def run_sync(
     db.refresh(log)
     background_tasks.add_task(_run_sync_background, log.id, limit)
     return _sync_log_to_dict(log)
+
+
+@router.post("/sync/stop")
+def stop_sync():
+    request_stop()
+    return {"ok": True, "stopping": True}
 
 
 @router.post("/sync/backfill-listing-history")
@@ -681,7 +767,7 @@ def _legacy_status(status: str) -> str:
 
 def _resolve_stock_listing_date(db: Session, symbol: str) -> date | None:
     row = db.execute(
-        text("SELECT list_date FROM stock_basic WHERE symbol = :s"),
+        text("SELECT list_date FROM asset WHERE symbol = :s"),
         {"s": symbol},
     ).first()
     if row and row[0]:
@@ -695,10 +781,6 @@ def _resolve_stock_listing_date(db: Session, symbol: str) -> date | None:
     if list_date is None:
         return None
 
-    db.execute(
-        text("UPDATE stock_basic SET list_date = :d, updated_at = CURRENT_TIMESTAMP WHERE symbol = :s"),
-        {"d": list_date, "s": symbol},
-    )
     db.execute(
         text("UPDATE asset SET list_date = :d, updated_at = CURRENT_TIMESTAMP WHERE symbol = :s"),
         {"d": list_date, "s": symbol},
@@ -730,7 +812,7 @@ def _sync_log_to_dict(log: SyncTaskLog) -> dict:
 def _run_sync_background(log_id: int, limit: int) -> None:
     db = SessionLocal()
     try:
-        run_sync_to_v1(db, log_id, limit)
+        run_sync_task(db, log_id, limit)
     finally:
         db.close()
 
@@ -738,7 +820,7 @@ def _run_sync_background(log_id: int, limit: int) -> None:
 def _run_listing_history_background(log_id: int) -> None:
     db = SessionLocal()
     try:
-        run_listing_history_to_v1(db, log_id)
+        run_listing_history_task(db, log_id)
     finally:
         db.close()
 
@@ -746,6 +828,6 @@ def _run_listing_history_background(log_id: int) -> None:
 def _run_rebuild_background(log_id: int) -> None:
     db = SessionLocal()
     try:
-        run_rebuild_to_v1(db, log_id)
+        run_rebuild_task(db, log_id)
     finally:
         db.close()

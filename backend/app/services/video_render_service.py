@@ -10,7 +10,8 @@ from urllib.parse import urlencode
 
 from sqlalchemy.orm import Session
 
-from app.models.v1 import Job
+from app.core.ws_logs import publish_progress
+from app.models.domain import Job
 
 ROOT = Path(__file__).resolve().parents[3]
 VIDEO_ROOT = ROOT / "data" / "videos"
@@ -27,6 +28,7 @@ def _update_progress(db: Session, job_id: int, done: int, total: int, message: s
     job.progress_message = message[:255]
     job.updated_at = datetime.utcnow()
     db.commit()
+    publish_progress("video_render", done, total, message, job_id=job_id)
 
 
 def render_video_job(db: Session, job_id: int, payload: dict) -> dict:

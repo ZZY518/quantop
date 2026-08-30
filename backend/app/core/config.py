@@ -10,7 +10,6 @@ class Settings(BaseSettings):
     database_url: str | None = None
     data_source: str = "akshare"
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
-    sector_fund_scheduler_enabled: bool = True
 
     model_config = {"env_prefix": "QUANTOP_"}
 

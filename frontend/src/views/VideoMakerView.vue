@@ -9,13 +9,23 @@
       <div class="controls">
         <div class="control stock-control">
           <span>股票</span>
-          <input v-model="stockSearch" class="stock-search" placeholder="搜索代码/名称" />
-          <select :value="selectedSymbol" @change="onSymbolSelect">
-            <option v-if="!filteredStockOptions.length" value="">未找到</option>
-            <option v-for="item in filteredStockOptions" :key="item.symbol" :value="item.symbol">
-              {{ item.name }} {{ item.symbol }}
-            </option>
-          </select>
+          <div class="stock-autocomplete">
+            <input v-model="stockSearch" class="stock-search" placeholder="搜索代码/名称" @focus="dropdownOpen = true" @blur="onStockBlur" @keydown.enter="onStockEnter" @keydown.esc="dropdownOpen = false" />
+            <div v-if="dropdownOpen && filteredStockOptions.length" class="stock-dropdown">
+              <button
+                v-for="item in filteredStockOptions"
+                :key="item.symbol"
+                type="button"
+                class="stock-option"
+                :class="{ active: item.symbol === selectedSymbol }"
+                @mousedown.prevent="onStockPick(item)"
+              >
+                <span class="stock-option-name">{{ item.name }}</span>
+                <span class="stock-option-symbol">{{ item.symbol }}</span>
+              </button>
+              <div v-if="!filteredStockOptions.length" class="stock-option stock-option-empty">未找到</div>
+            </div>
+          </div>
         </div>
 
         <div class="control date-control">
@@ -162,7 +172,7 @@
             </label>
             <label>
               <span>曲线</span>
-              <input type="range" min="30" max="70" step="1" v-model.number="linePct" />
+              <input type="range" min="30" max="80" step="1" v-model.number="linePct" />
               <b class="phase-value">{{ phaseDisplay.line }}%</b>
             </label>
             <label>
@@ -423,14 +433,25 @@ const renderMode = route.query.render === "1";
 
 const filteredStockOptions = computed(() => {
   const keyword = stockSearch.value.trim().toLowerCase();
-  if (!keyword) return stocks.value;
-  return stocks.value.filter(
-    (item) => item.name.toLowerCase().includes(keyword) || item.symbol.toLowerCase().includes(keyword),
+  if (!keyword) return stocks.value.slice(0, 200);
+  const filtered = stocks.value.filter(
+    (item) =>
+      item.name.toLowerCase().includes(keyword) ||
+      item.symbol.toLowerCase().includes(keyword),
   );
+  const exactName = filtered.find((item) => item.name.toLowerCase() === keyword);
+  const exactSymbol = filtered.find((item) => item.symbol.toLowerCase() === keyword);
+  const sorted = [...filtered].sort((a, b) => {
+    const aName = a.name.toLowerCase() === keyword ? 0 : 1;
+    const bName = b.name.toLowerCase() === keyword ? 0 : 1;
+    return aName - bName || a.name.localeCompare(b.name);
+  });
+  return (exactName || exactSymbol ? [exactName || exactSymbol!, ...sorted.filter((item) => item !== exactName && item !== exactSymbol)] : sorted).slice(0, 200);
 });
 
 const stocks = ref<Stock[]>([]);
 const stockSearch = ref("");
+const dropdownOpen = ref(false);
 const bars = ref<Daily[]>([]);
 const selectedStock = ref<Stock | null>(null);
 const selectedSymbol = ref("");
@@ -458,10 +479,10 @@ const serverVideoUrl = ref("");
 const serverVideoName = ref("");
 const videoList = ref<VideoItem[]>([]);
 const deletingId = ref(0);
-const introPct = ref(4);
-const linePct = ref(58);
-const statsPct = ref(22);
-const endPct = ref(15);
+const introPct = ref(5);
+const linePct = ref(75);
+const statsPct = ref(10);
+const endPct = ref(10);
 
 const previewCanvas = ref<HTMLCanvasElement | null>(null);
 const recorderCanvas = ref<HTMLCanvasElement | null>(null);
@@ -704,11 +725,25 @@ async function selectStock(stock: Stock) {
   }
 }
 
-function onSymbolSelect(event: Event) {
-  const symbol = (event.target as HTMLSelectElement).value;
-  const stock = stocks.value.find((item) => item.symbol === symbol);
+function onStockPick(stock: Stock) {
   stockSearch.value = "";
-  if (stock) void selectStock(stock);
+  dropdownOpen.value = false;
+  void selectStock(stock);
+}
+
+function onStockEnter() {
+  const first = filteredStockOptions.value[0];
+  if (first) {
+    stockSearch.value = "";
+    dropdownOpen.value = false;
+    void selectStock(first);
+  }
+}
+
+function onStockBlur() {
+  setTimeout(() => {
+    dropdownOpen.value = false;
+  }, 150);
 }
 
 async function syncCurrentStock() {
@@ -785,7 +820,7 @@ function applyRenderQuery() {
   }
   if (typeof query.line_pct === "string") {
     const value = Number(query.line_pct);
-    if (Number.isFinite(value)) linePct.value = clamp(value, 30, 70);
+    if (Number.isFinite(value)) linePct.value = clamp(value, 30, 80);
   }
   if (typeof query.stats_pct === "string") {
     const value = Number(query.stats_pct);
@@ -1019,7 +1054,7 @@ async function copyCaption() {
   const currentMetrics = metrics.value;
   if (!currentMetrics || !selectedStock.value) return;
   const caption = [
-    `${formatYearMonthCN(currentMetrics.buyDate)}买入${formatCapitalShort(currentMetrics.initialCapital)}${selectedStock.value.name}，一直持有到现在：`,
+    `假如${formatYearMonthCN(currentMetrics.buyDate)}买入${formatCapitalShort(currentMetrics.initialCapital)} ${selectedStock.value.name}，一直持有到现在：`,
     `累计收益 ${formatSignedPct(currentMetrics.totalReturnPct)}`,
     `年化收益 ${formatSignedPct(currentMetrics.annualReturnPct)}`,
     `最大回撤 ${formatSignedPct(currentMetrics.maxDrawdownPct)}`,
@@ -1066,19 +1101,29 @@ function copyTextLegacy(text: string) {
 }
 
 const backgroundLayerCache = new Map<string, HTMLCanvasElement>();
-const starFieldCache: Array<{ x: number; y: number; radius: number; speed: number; phase: number; color: string }> = [];
+const starFieldCache: Array<{
+  x: number;
+  y: number;
+  radius: number;
+  speed: number;
+  phase: number;
+  color: string;
+  glow: boolean;
+}> = [];
 
 function getStarField() {
   if (starFieldCache.length) return starFieldCache;
-  const colors = ["#ffffff", "#d8f4ff", "#ffeac2", "#cfe7ff"];
-  for (let index = 0; index < 90; index += 1) {
+  const colors = ["#ffffff", "#d8f4ff", "#ffeac2", "#cfe7ff", "#b5e6ff"];
+  for (let index = 0; index < 150; index += 1) {
+    const glow = index % 13 === 0;
     starFieldCache.push({
       x: hashValue(index * 2 + 1) * 1080,
       y: hashValue(index * 2 + 2) * 1920,
-      radius: 0.7 + hashValue(index * 3 + 3) * 2.1,
+      radius: glow ? 1.8 + hashValue(index * 3 + 3) * 1.6 : 0.6 + hashValue(index * 3 + 3) * 1.4,
       speed: 0.6 + hashValue(index * 4 + 4) * 2.2,
       phase: hashValue(index * 5 + 5) * Math.PI * 2,
       color: colors[index % colors.length],
+      glow,
     });
   }
   return starFieldCache;
@@ -1186,11 +1231,25 @@ function drawStarfield(ctx: CanvasRenderingContext2D, theme: VideoTheme, p: numb
   const stars = getStarField();
   for (const star of stars) {
     const twinkle = 0.5 + 0.5 * Math.sin(p * Math.PI * 2 * star.speed + star.phase);
-    ctx.globalAlpha = 0.12 + 0.55 * twinkle;
+    ctx.globalAlpha = 0.25 + 0.7 * twinkle;
     ctx.fillStyle = star.color;
     ctx.beginPath();
     ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
     ctx.fill();
+
+    if (star.glow && twinkle > 0.55) {
+      const cross = 4 + star.radius * 3;
+      const crossAlpha = 0.18 + 0.35 * twinkle;
+      ctx.globalAlpha = crossAlpha;
+      ctx.strokeStyle = star.color;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(star.x - cross, star.y);
+      ctx.lineTo(star.x + cross, star.y);
+      ctx.moveTo(star.x, star.y - cross);
+      ctx.lineTo(star.x, star.y + cross);
+      ctx.stroke();
+    }
   }
   ctx.globalAlpha = 1;
 }
@@ -1203,7 +1262,7 @@ function drawHeader(ctx: CanvasRenderingContext2D, metrics: HoldMetrics, theme: 
   ctx.fill();
   ctx.globalAlpha = 1;
 
-  const title = `${formatYearMonthCN(metrics.buyDate)}买入${formatCapitalShort(metrics.initialCapital)}${metrics.stockName}`;
+  const title = `假如${formatYearMonthCN(metrics.buyDate)}买入${formatCapitalShort(metrics.initialCapital)} ${metrics.stockName}`;
   const titleSize = title.length > 18 ? 48 : title.length > 12 ? 58 : 68;
   ctx.fillStyle = theme.text;
   ctx.font = `800 ${titleSize}px "Microsoft YaHei", Arial, sans-serif`;
@@ -1403,12 +1462,26 @@ function drawChart(
     ctx.textAlign = "left";
     ctx.fillText("当前收益", readoutX + 20, readoutY + 40);
     ctx.fillText("总资金", readoutX + 20, readoutY + 82);
+
+    const readoutRight = readoutX + 310;
+    const labelWidth = Math.max(
+      ctx.measureText("当前收益").width,
+      ctx.measureText("总资金").width,
+    );
+    const valueMaxWidth = 310 - labelWidth - 28;
+
+    const pctText = formatSignedPct(currentPoint.returnPct);
+    const pctSize = fitFontSize(ctx, pctText, 34, valueMaxWidth, '800 "Microsoft YaHei", Arial, sans-serif');
     ctx.textAlign = "right";
     ctx.fillStyle = currentColor;
-    ctx.font = '800 34px "Microsoft YaHei", Arial, sans-serif';
-    ctx.fillText(formatSignedPct(currentPoint.returnPct), readoutX + 310, readoutY + 42);
+    ctx.font = `${pctSize} ${'800 "Microsoft YaHei", Arial, sans-serif'}`;
+    ctx.fillText(pctText, readoutRight, readoutY + 42);
+
+    const moneyText = `¥${formatMoney(currentValue)}`;
+    const moneySize = fitFontSize(ctx, moneyText, 34, valueMaxWidth, '800 "Microsoft YaHei", Arial, sans-serif');
     ctx.fillStyle = theme.text;
-    ctx.fillText(`¥${formatMoney(currentValue)}`, readoutX + 310, readoutY + 84);
+    ctx.font = `${moneySize} ${'800 "Microsoft YaHei", Arial, sans-serif'}`;
+    ctx.fillText(moneyText, readoutRight, readoutY + 84);
     ctx.textAlign = "left";
 
     if (lineProgress > 0.94) {
@@ -1447,7 +1520,7 @@ function drawChart(
   ctx.lineTo(right, bottom + 16);
   ctx.stroke();
 
-  ctx.fillStyle = theme.muted;
+  ctx.fillStyle = theme.text;
   ctx.font = '600 26px "Microsoft YaHei", Arial, sans-serif';
   for (const tick of dateTicks) {
     let index = windowPoints.findIndex((point) => point.date >= tick.date);
@@ -1521,8 +1594,9 @@ function drawStats(
     ctx.fillStyle = theme.muted;
     ctx.font = '600 28px "Microsoft YaHei", Arial, sans-serif';
     ctx.fillText(card.label, x + 26, y + 44);
+    const cardValueSize = fitFontSize(ctx, card.value, 54, cardWidth - 52, '800 "Microsoft YaHei", Arial, sans-serif');
     ctx.fillStyle = card.color;
-    ctx.font = '800 54px "Microsoft YaHei", Arial, sans-serif';
+    ctx.font = `${cardValueSize} ${'800 "Microsoft YaHei", Arial, sans-serif'}`;
     ctx.fillText(card.value, x + 26, y + 108);
     ctx.fillStyle = theme.muted;
     ctx.font = '500 26px "Microsoft YaHei", Arial, sans-serif';
@@ -1561,18 +1635,24 @@ function drawEndCard(
   ctx.fillStyle = theme.accent;
   ctx.font = '700 34px "Microsoft YaHei", Arial, sans-serif';
   ctx.fillText("如果最大回撤发生的时候没有卖出", 150, y + 86);
+  const drawdownText = formatSignedPct(metrics.maxDrawdownPct);
+  const drawdownSize = fitFontSize(ctx, drawdownText, 74, 760, '800 "Microsoft YaHei", Arial, sans-serif');
   ctx.fillStyle = theme.text;
-  ctx.font = '800 74px "Microsoft YaHei", Arial, sans-serif';
-  ctx.fillText(formatSignedPct(metrics.maxDrawdownPct), 150, y + 188);
+  ctx.font = `${drawdownSize} ${'800 "Microsoft YaHei", Arial, sans-serif'}`;
+  ctx.fillText(drawdownText, 150, y + 188);
   ctx.fillStyle = theme.muted;
   ctx.font = '500 34px "Microsoft YaHei", Arial, sans-serif';
   ctx.fillText(`持有 ${metrics.days} 个交易日 · 年化波动 ${formatSignedPct(metrics.volatilityPct)}`, 150, y + 262);
+  const endReturnText = formatSignedPct(metrics.totalReturnPct);
+  const endReturnSize = fitFontSize(ctx, endReturnText, 76, 760, '800 "Microsoft YaHei", Arial, sans-serif');
   ctx.fillStyle = metrics.totalReturnPct >= 0 ? theme.up : theme.down;
-  ctx.font = '800 76px "Microsoft YaHei", Arial, sans-serif';
-  ctx.fillText(formatSignedPct(metrics.totalReturnPct), 150, y + 382);
+  ctx.font = `${endReturnSize} ${'800 "Microsoft YaHei", Arial, sans-serif'}`;
+  ctx.fillText(endReturnText, 150, y + 382);
+  const endMoneyText = `总资金 ${formatMoney(metrics.currentValue)}`;
+  const endMoneySize = fitFontSize(ctx, endMoneyText, 38, 760, '600 "Microsoft YaHei", Arial, sans-serif');
   ctx.fillStyle = theme.text;
-  ctx.font = '600 38px "Microsoft YaHei", Arial, sans-serif';
-  ctx.fillText(`总资金 ${formatMoney(metrics.currentValue)}`, 150, y + 452);
+  ctx.font = `${endMoneySize} ${'600 "Microsoft YaHei", Arial, sans-serif'}`;
+  ctx.fillText(endMoneyText, 150, y + 452);
   ctx.fillStyle = theme.muted;
   ctx.font = '500 34px "Microsoft YaHei", Arial, sans-serif';
   ctx.fillText("波动和收益，往往是一起发生的", 150, y + 520);
@@ -1614,6 +1694,23 @@ function formatSignedPct(value: number) {
 function formatTick(value: number) {
   const sign = value > 0 ? "+" : "";
   return `${sign}${value >= 100 || value <= -100 ? value.toFixed(0) : value.toFixed(1)}%`;
+}
+
+function fitFontSize(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxSize: number,
+  maxWidth: number,
+  fontFamily: string,
+  minSize = 16,
+) {
+  let size = maxSize;
+  while (size > minSize) {
+    ctx.font = `${size} ${fontFamily}`;
+    if (ctx.measureText(text).width <= maxWidth) break;
+    size -= 1;
+  }
+  return size;
 }
 
 function errorMessageText(error: unknown) {
@@ -1811,8 +1908,68 @@ function roundedPath(
   position: relative;
 }
 
+.stock-autocomplete {
+  position: relative;
+}
+
 .stock-search {
-  margin-bottom: 6px;
+  width: 100%;
+}
+
+.stock-dropdown {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+  left: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 50;
+}
+
+.stock-option {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  font-size: 14px;
+  gap: 10px;
+  height: 36px;
+  justify-content: space-between;
+  padding: 0 12px;
+  text-align: left;
+  width: 100%;
+}
+
+.stock-option:hover,
+.stock-option.active {
+  background: #eef2f6;
+}
+
+.stock-option-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stock-option-symbol {
+  color: var(--muted);
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+.stock-option-empty {
+  color: var(--muted);
+  cursor: default;
+  justify-content: center;
 }
 
 .date-control {

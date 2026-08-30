@@ -6,10 +6,104 @@ from decimal import Decimal
 import pandas as pd
 import requests
 import os
+import time
 
 from app.data_sources.factory import DataSourceUnavailable
 from app.core.constants import DEFAULT_ADJUST
 from app.data_sources.normalize import normalize_price_series
+
+
+EASTMONEY_LIST_URLS = (
+    'https://push2.eastmoney.com/api/qt/clist/get',
+    'https://push2delay.eastmoney.com/api/qt/clist/get',
+)
+
+US_STOCK_NAMES = {
+    "NVDA": "英伟达",
+    "AAPL": "苹果",
+    "TSLA": "特斯拉",
+    "MSFT": "微软",
+    "AMZN": "亚马逊",
+    "GOOGL": "谷歌",
+    "GOOG": "谷歌",
+    "META": "Meta平台",
+    "NFLX": "奈飞",
+    "AMD": "超威半导体",
+    "INTC": "英特尔",
+    "AVGO": "博通",
+    "QCOM": "高通",
+    "TXN": "德州仪器",
+    "MU": "美光科技",
+    "ORCL": "甲骨文",
+    "CRM": "赛富时",
+    "ADBE": "奥多比",
+    "CSCO": "思科",
+    "IBM": "IBM",
+    "INTU": "财捷",
+    "NOW": "ServiceNow",
+    "PLTR": "帕兰提尔",
+    "UBER": "优步",
+    "COIN": "Coinbase",
+    "SQ": "Block",
+    "PYPL": "贝宝",
+    "SNOW": "Snowflake",
+    "CRWD": "CrowdStrike",
+    "PANW": "派拓网络",
+    "WDAY": "Workday",
+    "SHOP": "Shopify",
+    "SPOT": "声田",
+    "WMT": "沃尔玛",
+    "COST": "好市多",
+    "TGT": "塔吉特",
+    "HD": "家得宝",
+    "LOW": "劳氏",
+    "NKE": "耐克",
+    "MCD": "麦当劳",
+    "SBUX": "星巴克",
+    "YUM": "百胜餐饮",
+    "PEP": "百事可乐",
+    "KO": "可口可乐",
+    "PG": "宝洁",
+    "JNJ": "强生",
+    "PFE": "辉瑞",
+    "MRK": "默克",
+    "LLY": "礼来",
+    "ABBV": "艾伯维",
+    "UNH": "联合健康",
+    "CVS": "CVS健康",
+    "JPM": "摩根大通",
+    "BAC": "美国银行",
+    "WFC": "富国银行",
+    "C": "花旗",
+    "GS": "高盛",
+    "MS": "摩根士丹利",
+    "V": "Visa",
+    "MA": "万事达",
+    "AXP": "美国运通",
+    "DIS": "迪士尼",
+    "NFLX": "奈飞",
+    "CMCSA": "康卡斯特",
+    "T": "美国电话电报",
+    "VZ": "威瑞森",
+    "XOM": "埃克森美孚",
+    "CVX": "雪佛龙",
+    "COP": "康菲石油",
+    "SLB": "斯伦贝谢",
+    "BA": "波音",
+    "CAT": "卡特彼勒",
+    "DE": "迪尔",
+    "GE": "通用电气",
+    "HON": "霍尼韦尔",
+    "MMM": "3M",
+    "UPS": "联合包裹",
+    "FDX": "联邦快递",
+    "F": "福特汽车",
+    "GM": "通用汽车",
+    "STLA": "斯泰兰蒂斯",
+    "SHOP": "Shopify",
+}
+
+_FORCE_REQUESTS_DIRECT_PATCHED = False
 
 
 class AkShareDataSourceClient:
@@ -25,7 +119,7 @@ class AkShareDataSourceClient:
     def get_top_amount_stocks(self, limit: int = 100, trade_date: date | None = None) -> list[dict]:
         try:
             df = self._get_top_amount_spot_eastmoney(limit)
-        except requests.RequestException:
+        except (requests.RequestException, DataSourceUnavailable):
             df = self._get_top_amount_spot_sina()
         if df.empty:
             return []
@@ -114,47 +208,68 @@ class AkShareDataSourceClient:
             ]
         )
 
+    def _request_eastmoney_list(self, params: dict) -> dict:
+        last_error: Exception | None = None
+        for url in EASTMONEY_LIST_URLS:
+            for attempt in range(3):
+                try:
+                    session = requests.Session()
+                    session.trust_env = False
+                    session.headers.update(
+                        {
+                            'User-Agent': (
+                                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+                                'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36'
+                            ),
+                            'Referer': 'https://data.eastmoney.com/',
+                            'Accept': 'application/json,text/plain,*/*',
+                        }
+                    )
+                    response = session.get(url, params=params, timeout=(5, 30))
+                    response.raise_for_status()
+                    payload = response.json()
+                    if not isinstance(payload, dict):
+                        raise ValueError('Eastmoney list response is not an object')
+                    return payload
+                except (requests.RequestException, ValueError) as exc:
+                    last_error = exc
+                    if attempt < 2:
+                        time.sleep(1 + attempt)
+        raise DataSourceUnavailable('Eastmoney list request failed: ' + str(last_error)) from last_error
+
     def _get_top_amount_spot_eastmoney_page(self, page: int, page_size: int) -> list[dict]:
-        session = requests.Session()
-        session.trust_env = False
-        url = "https://push2.eastmoney.com/api/qt/clist/get"
         params = {
-            "pn": page,
-            "pz": page_size,
-            "po": 1,
-            "np": 1,
-            "ut": "bd1d9ddb04089700cf9c27f6f7426281",
-            "fltt": 2,
-            "invt": 2,
-            "fid": "f6",
-            "fs": "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23",
-            "fields": "f12,f14,f2,f3,f6,f26",
+            'pn': page,
+            'pz': page_size,
+            'po': 1,
+            'np': 1,
+            'ut': 'bd1d9ddb04089700cf9c27f6f7426281',
+            'fltt': 2,
+            'invt': 2,
+            'fid': 'f6',
+            'fs': 'm:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23',
+            'fields': 'f12,f14,f2,f3,f6,f26',
         }
-        response = session.get(url, params=params, timeout=30)
-        response.raise_for_status()
-        payload = response.json()
-        return payload.get("data", {}).get("diff", []) or []
+        payload = self._request_eastmoney_list(params)
+        return payload.get('data', {}).get('diff', []) or []
+
 
     def _get_stock_basic_eastmoney_page(self, page: int, page_size: int) -> list[dict]:
-        session = requests.Session()
-        session.trust_env = False
-        url = "https://push2.eastmoney.com/api/qt/clist/get"
         params = {
-            "pn": page,
-            "pz": page_size,
-            "po": 0,
-            "np": 1,
-            "ut": "bd1d9ddb04089700cf9c27f6f7426281",
-            "fltt": 2,
-            "invt": 2,
-            "fid": "f12",
-            "fs": "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23",
-            "fields": "f12,f14,f26",
+            'pn': page,
+            'pz': page_size,
+            'po': 0,
+            'np': 1,
+            'ut': 'bd1d9ddb04089700cf9c27f6f7426281',
+            'fltt': 2,
+            'invt': 2,
+            'fid': 'f12',
+            'fs': 'm:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23',
+            'fields': 'f12,f14,f26',
         }
-        response = session.get(url, params=params, timeout=30)
-        response.raise_for_status()
-        payload = response.json()
-        return payload.get("data", {}).get("diff", []) or []
+        payload = self._request_eastmoney_list(params)
+        return payload.get('data', {}).get('diff', []) or []
+
 
     def get_stock_daily(
         self,
@@ -164,6 +279,90 @@ class AkShareDataSourceClient:
     ) -> list[dict]:
         rows = self._get_stock_daily_rows(symbol, start_date=start_date, end_date=end_date)
         return normalize_price_series(rows)
+
+    def get_us_stock_daily(
+        self,
+        symbol: str,
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> list[dict]:
+        code = symbol.split(".")[0].strip().upper()
+        end_date = end_date or date.today()
+        try:
+            df = self.ak.stock_us_daily(symbol=code, adjust="")
+        except (IndexError, KeyError, ValueError) as exc:
+            raise DataSourceUnavailable(
+                f"US stock not found or unsupported: {code}. Check the ticker (e.g. AAPL, TSLA)."
+            ) from exc
+        if df is None or df.empty:
+            raise DataSourceUnavailable(f"no US daily data for {code}. Check the ticker.")
+        rows = self._us_rows_from_frame(code, df)
+        if start_date is not None:
+            rows = [row for row in rows if row["trade_date"] >= start_date]
+        if end_date is not None:
+            rows = [row for row in rows if row["trade_date"] <= end_date]
+        return normalize_price_series(rows)
+
+    def get_us_stock_name(self, symbol: str) -> str:
+        code = symbol.split(".")[0].strip().upper()
+        return US_STOCK_NAMES.get(code, code)
+
+    def _us_rows_from_frame(self, code: str, df: pd.DataFrame) -> list[dict]:
+        rows: list[dict] = []
+        for _, row in df.sort_values("date").iterrows():
+            rows.append(
+                {
+                    "symbol": code,
+                    "trade_date": pd.to_datetime(row["date"]).date(),
+                    "open": self._decimal(row["open"]),
+                    "high": self._decimal(row["high"]),
+                    "low": self._decimal(row["low"]),
+                    "close": self._decimal(row["close"]),
+                    "pre_close": None,
+                    "change_amount": None,
+                    "pct_chg": None,
+                    "volume": self._decimal(row["volume"]) or Decimal("0"),
+                    "amount": Decimal("0"),
+                    "adj_factor": Decimal("1"),
+                    "adjust": DEFAULT_ADJUST,
+                    "is_suspended": False,
+                    "data_status": "normal",
+                }
+            )
+        return self._apply_us_forward_adjust(rows)
+
+    @staticmethod
+    def _apply_us_forward_adjust(rows: list[dict]) -> list[dict]:
+        """Detect stock splits in unadjusted US prices and forward-adjust older prices.
+
+        A split shows as a single-day close drop > 25% followed by a roughly continuous
+        price series; genuine crashes of that magnitude are extremely rare in US equities.
+        We scale all rows before each detected split point so history stays continuous.
+        """
+        if len(rows) < 3:
+            return rows
+        result = [dict(row) for row in rows]
+        splits: list[int] = []
+        for index in range(len(result) - 1, 0, -1):
+            previous_close = result[index - 1].get("close")
+            current_close = result[index].get("close")
+            if previous_close in (None, 0) or current_close in (None, 0):
+                continue
+            ratio = float(current_close) / float(previous_close)
+            if ratio >= 0.75:
+                continue
+            splits.append(index)
+
+        for index in sorted(splits):
+            current_close = result[index].get("close")
+            previous_close = result[index - 1].get("close")
+            factor = Decimal(str(float(previous_close) / float(current_close)))
+            for row in result[:index]:
+                for field in ("open", "high", "low", "close"):
+                    value = row.get(field)
+                    if value is not None:
+                        row[field] = (Decimal(str(value)) / factor).quantize(Decimal("0.000001"))
+        return result
 
     def _get_stock_daily_rows(
         self,
@@ -336,11 +535,16 @@ class AkShareDataSourceClient:
             os.environ.pop(key, None)
 
     def _force_requests_direct(self) -> None:
+        global _FORCE_REQUESTS_DIRECT_PATCHED
+        if _FORCE_REQUESTS_DIRECT_PATCHED:
+            return
+        _FORCE_REQUESTS_DIRECT_PATCHED = True
         original_request = requests.sessions.Session.request
 
         def direct_request(session, method, url, **kwargs):
             session.trust_env = False
             kwargs.setdefault("proxies", {})
+            kwargs.setdefault("timeout", (10, 30))
             return original_request(session, method, url, **kwargs)
 
         requests.sessions.Session.request = direct_request

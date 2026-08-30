@@ -185,47 +185,26 @@ export type DataSourceSettings = {
   options: string[];
 };
 
-export type SectorFundRankItem = {
-  rank: number;
-  sector_code: string;
-  sector_name: string;
-  pct_change: number | string | null;
-  main_net_inflow: number | string | null;
-  main_net_ratio: number | string | null;
-  top_stock_name: string | null;
-  top_stock_code: string | null;
+export type SchedulerConfig = {
+  id: number;
+  name: string;
+  task_type: string;
+  cron: string;
+  enabled: boolean;
+  payload_json: Record<string, unknown>;
+  description: string | null;
+  last_run_at: string | null;
+  created_at: string;
+  updated_at: string;
 };
 
-export type SectorFundRank = {
-  sector_type: "industry" | "concept";
-  window: "today" | "5d" | "10d";
-  trade_date: string | null;
-  captured_at: string | null;
-  source: string | null;
-  rows: SectorFundRankItem[];
-};
-
-export type SectorFundPoint = {
-  time: string;
-  main_net_inflow: number | string | null;
-  pct_change: number | string | null;
-};
-
-export type SectorFundSeries = {
-  sector_code: string;
-  sector_name: string;
-  latest_main_net_inflow: number | string | null;
-  latest_pct_change: number | string | null;
-  points: SectorFundPoint[];
-};
-
-export type SectorFundIntraday = {
-  sector_type: "industry" | "concept";
-  trade_date: string | null;
-  captured_at: string | null;
-  slots: string[];
-  series: SectorFundSeries[];
-  collected_slots: number;
+export type SchedulerConfigInput = {
+  name: string;
+  task_type: string;
+  cron: string;
+  enabled: boolean;
+  payload_json: Record<string, unknown>;
+  description?: string | null;
 };
 
 export async function apiGet<T>(path: string): Promise<T> {
@@ -244,6 +223,16 @@ export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
   return res.json();
 }
 
+export async function apiPut<T>(path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "PUT",
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await errorMessage(res, "PUT", path));
+  return res.json();
+}
+
 export async function apiDelete<T>(path: string): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, { method: "DELETE" });
   if (!res.ok) throw new Error(await errorMessage(res, "DELETE", path));
@@ -252,11 +241,12 @@ export async function apiDelete<T>(path: string): Promise<T> {
 
 async function errorMessage(res: Response, method: string, path: string): Promise<string> {
   let detail = "";
+  const raw = await res.text().catch(() => "");
   try {
-    const body = await res.json();
+    const body = JSON.parse(raw);
     detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail ?? body);
   } catch {
-    detail = await res.text();
+    detail = raw;
   }
   return `${method} ${path} failed: ${res.status}${detail ? ` - ${detail}` : ""}`;
 }
