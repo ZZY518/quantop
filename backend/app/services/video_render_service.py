@@ -77,6 +77,9 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
         phase_value = payload.get(phase_key)
         if phase_value is not None:
             query_data[phase_key] = phase_value
+    offset_value = payload.get("content_offset")
+    if offset_value is not None:
+        query_data["content_offset"] = offset_value
     query = urlencode(query_data)
     page_url = f"{frontend_url}/video?{query}"
 

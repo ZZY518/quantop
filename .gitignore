@@ -12,6 +12,7 @@ logs/
 
 data/*.db
 data/*.db-*
+data/*.db.tar.gz
 data/runtime_state.json
 *.log
 

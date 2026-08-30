@@ -188,6 +188,14 @@
           </div>
           <span class="timeline-hint">开头 {{ phaseDisplay.intro }}% · 曲线 {{ phaseDisplay.line }}% · 统计 {{ phaseDisplay.stats }}% · 结尾 {{ phaseDisplay.end }}% = 100%</span>
         </div>
+
+        <div class="control timeline-control">
+          <span>垂直偏移</span>
+          <div class="offset-row">
+            <input type="range" min="-100" max="200" step="1" v-model.number="contentOffset" />
+            <b class="phase-value">{{ contentOffset }}px</b>
+          </div>
+        </div>
       </div>
 
       <div class="render-actions">
@@ -483,6 +491,7 @@ const introPct = ref(5);
 const linePct = ref(75);
 const statsPct = ref(10);
 const endPct = ref(10);
+const contentOffset = ref(0);
 
 const previewCanvas = ref<HTMLCanvasElement | null>(null);
 const recorderCanvas = ref<HTMLCanvasElement | null>(null);
@@ -830,6 +839,10 @@ function applyRenderQuery() {
     const value = Number(query.end_pct);
     if (Number.isFinite(value)) endPct.value = clamp(value, 5, 30);
   }
+  if (typeof query.content_offset === "string") {
+    const value = Number(query.content_offset);
+    if (Number.isFinite(value)) contentOffset.value = clamp(value, -100, 200);
+  }
 }
 
 async function startServerRender() {
@@ -854,6 +867,7 @@ async function startServerRender() {
       line_pct: linePct.value,
       stats_pct: statsPct.value,
       end_pct: endPct.value,
+      content_offset: contentOffset.value,
     });
     serverStatus.value = `任务已提交 #${job.id}`;
     const result = await pollServerJob(job.id);
@@ -1214,12 +1228,13 @@ function drawVideoFrame(
 
   ctx.save();
   ctx.globalAlpha = intro;
-  ctx.translate(0, 110);
+  ctx.translate(0, 170 + contentOffset.value);
   drawHeader(ctx, currentMetrics, theme);
   drawChart(ctx, currentMetrics, theme, lineProgress, returnColor, p);
   drawStats(ctx, currentMetrics, theme, statsProgress);
-  drawFooter(ctx, theme);
   ctx.restore();
+
+  drawFooter(ctx, theme);
 
   if (endProgress > 0) drawEndCard(ctx, currentMetrics, theme, endProgress);
 }
@@ -1609,7 +1624,7 @@ function drawFooter(ctx: CanvasRenderingContext2D, theme: VideoTheme) {
   ctx.fillStyle = theme.accent;
   ctx.font = '700 32px "Microsoft YaHei", Arial, sans-serif';
   ctx.textAlign = "center";
-  ctx.fillText("历史数据不构成投资建议", 540, 1640);
+  ctx.fillText("历史数据不构成投资建议", 540, 1800);
   ctx.textAlign = "left";
 }
 
@@ -2199,6 +2214,21 @@ function roundedPath(
   font-size: 13px;
   gap: 8px;
   grid-template-columns: 48px 1fr 42px;
+}
+
+.offset-row {
+  align-items: center;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 1fr 60px;
+  margin-top: 4px;
+}
+
+.offset-row input {
+  accent-color: var(--accent);
+  cursor: pointer;
+  height: 18px;
+  width: 100%;
 }
 
 .phase-value {
