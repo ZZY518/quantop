@@ -530,10 +530,9 @@ const metrics = computed<HoldMetrics | null>(() => {
     points.push({ date: bar.trade_date, close, returnPct });
 
     if (index === 0) return;
-    const prevClose = Number(holdBars[index - 1].close);
-    const dailyReturn = prevClose ? close / prevClose - 1 : 0;
-    dailyReturns.push(dailyReturn);
-    const dailyPct = dailyReturn * 100;
+    // 单日涨跌幅用后端给的值，避免前端自己拿相邻收盘价推算
+    const dailyPct = bar.pct_chg != null ? Number(bar.pct_chg) : 0;
+    dailyReturns.push(dailyPct / 100);
     bestDay = Math.max(bestDay, dailyPct);
     worstDay = Math.min(worstDay, dailyPct);
   });
@@ -1463,10 +1462,41 @@ function drawChart(
     ctx.arc(currentX, currentY, 26, 0, Math.PI * 2);
     ctx.stroke();
 
-    const readoutX = Math.min(right - 348, headX + 40);
-    const readoutY = top + 16;
-    ctx.fillStyle = theme.panel;
-    roundedPath(ctx, readoutX, readoutY, 330, 104, 20);
+    const readoutW = 330;
+    const readoutH = 104;
+    const readoutGapX = 40;
+    const readoutGapY = 58;
+
+    let readoutX = currentX + readoutGapX;
+    if (readoutX + readoutW > right - 8) readoutX = right - 8 - readoutW;
+    readoutX = Math.max(left + 8, readoutX);
+
+    const readoutCoversHead = currentX > readoutX - 12 && currentX < readoutX + readoutW + 12;
+    let readoutY: number;
+    if (readoutCoversHead) {
+      const aboveDot = currentY - readoutH - readoutGapY;
+      readoutY = aboveDot >= top + 8 ? aboveDot : currentY + readoutGapY;
+    } else {
+      readoutY = currentY - readoutH / 2;
+    }
+    readoutY = Math.max(top + 8, Math.min(readoutY, bottom - readoutH - 8));
+
+    const readoutAnchorX = currentX < readoutX ? readoutX : readoutX + readoutW;
+    const readoutAnchorY = Math.max(
+      readoutY + 18,
+      Math.min(currentY, readoutY + readoutH - 18),
+    );
+    ctx.strokeStyle = returnColorWithAlpha(currentColor, 0.35);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(currentX, currentY);
+    ctx.lineTo(readoutAnchorX, readoutAnchorY);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.translate(readoutX, readoutY);
+    ctx.fillStyle = theme.panelSolid;
+    roundedPath(ctx, 0, 0, readoutW, readoutH, 20);
     ctx.fill();
     ctx.strokeStyle = theme.panelBorder;
     ctx.lineWidth = 2;
@@ -1475,34 +1505,35 @@ function drawChart(
     ctx.fillStyle = theme.muted;
     ctx.font = '600 26px "Microsoft YaHei", Arial, sans-serif';
     ctx.textAlign = "left";
-    ctx.fillText("当前收益", readoutX + 20, readoutY + 40);
-    ctx.fillText("总资金", readoutX + 20, readoutY + 82);
+    ctx.fillText("当前收益", 20, 40);
+    ctx.fillText("总资金", 20, 82);
 
-    const readoutRight = readoutX + 310;
+    const readoutRight = readoutW - 20;
     const labelWidth = Math.max(
       ctx.measureText("当前收益").width,
       ctx.measureText("总资金").width,
     );
-    const valueMaxWidth = 310 - labelWidth - 28;
+    const valueMaxWidth = readoutW - 20 - labelWidth - 28;
 
     const pctText = formatSignedPct(currentPoint.returnPct);
     const pctSize = fitFontSize(ctx, pctText, 34, valueMaxWidth, '800 "Microsoft YaHei", Arial, sans-serif');
     ctx.textAlign = "right";
     ctx.fillStyle = currentColor;
     ctx.font = `${pctSize} ${'800 "Microsoft YaHei", Arial, sans-serif'}`;
-    ctx.fillText(pctText, readoutRight, readoutY + 42);
+    ctx.fillText(pctText, readoutRight, 42);
 
     const moneyText = `¥${formatMoney(currentValue)}`;
     const moneySize = fitFontSize(ctx, moneyText, 34, valueMaxWidth, '800 "Microsoft YaHei", Arial, sans-serif');
     ctx.fillStyle = theme.text;
     ctx.font = `${moneySize} ${'800 "Microsoft YaHei", Arial, sans-serif'}`;
-    ctx.fillText(moneyText, readoutRight, readoutY + 84);
+    ctx.fillText(moneyText, readoutRight, 84);
+    ctx.restore();
     ctx.textAlign = "left";
 
     if (lineProgress > 0.94) {
       ctx.fillStyle = theme.text;
       ctx.font = '700 28px "Microsoft YaHei", Arial, sans-serif';
-      ctx.fillText("现在", currentX - 28, currentY + 52);
+      ctx.fillText("现在", currentX - 92, currentY + 10);
     }
 
     if (windowStart === 0) {
@@ -1696,6 +1727,10 @@ function formatCapitalShort(value: number) {
 }
 
 function formatMoney(value: number) {
+  if (Math.abs(value) >= 10000) {
+    const wan = (value / 10000).toFixed(2).replace(/\.?0+$/, "");
+    return `${wan}万`;
+  }
   return new Intl.NumberFormat("zh-CN", {
     maximumFractionDigits: 0,
   }).format(value);

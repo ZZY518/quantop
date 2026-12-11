@@ -7,6 +7,10 @@ import FactorsView from "@/views/FactorsView.vue";
 import SyncView from "@/views/SyncView.vue";
 import SchedulerView from "@/views/SchedulerView.vue";
 import VideoMakerView from "@/views/VideoMakerView.vue";
+import UsSectorsView from "@/views/UsSectorsView.vue";
+import UsConceptsView from "@/views/UsConceptsView.vue";
+import QdiiView from "@/views/QdiiView.vue";
+import HuaweiChainView from "@/views/HuaweiChainView.vue";
 
 const router = createRouter({
   history: createWebHistory(),
@@ -16,6 +20,10 @@ const router = createRouter({
     { path: "/hot-rank", component: HotRankView },
     { path: "/stock/:symbol", component: StockView, props: true },
     { path: "/factors", component: FactorsView },
+    { path: "/us-sectors", component: UsSectorsView },
+    { path: "/us-concepts", component: UsConceptsView },
+    { path: "/qdii", component: QdiiView },
+    { path: "/huawei", component: HuaweiChainView },
     { path: "/sync", component: SyncView },
     { path: "/scheduler", component: SchedulerView },
     { path: "/video", component: VideoMakerView },

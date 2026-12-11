@@ -67,16 +67,9 @@ const period = ref("1d");
 const chartZoom = ref<{ start: number; end: number; startDate?: string; endDate?: string } | undefined>();
 
 const latestBar = computed(() => chartRows.value[chartRows.value.length - 1] || null);
-const previousBar = computed(() => (chartRows.value.length > 1 ? chartRows.value[chartRows.value.length - 2] : null));
-const changeAmount = computed(() => {
-  if (!latestBar.value || !previousBar.value) return null;
-  return Number(latestBar.value.close) - Number(previousBar.value.close);
-});
-const changePct = computed(() => {
-  if (changeAmount.value == null || !previousBar.value) return null;
-  const prev = Number(previousBar.value.close);
-  return prev ? (changeAmount.value / prev) * 100 : null;
-});
+// 涨跌额/涨跌幅都由后端算好，前端只负责显示
+const changeAmount = computed(() => latestBar.value?.change_amount ?? null);
+const changePct = computed(() => latestBar.value?.pct_chg ?? null);
 const changeClass = computed(() => (changeAmount.value == null || changeAmount.value >= 0 ? "up" : "down"));
 const latestFactorRows = computed(() =>
   factors.value.slice(-20).reverse().map((row) => ({ ...row, name: stock.value?.name })),

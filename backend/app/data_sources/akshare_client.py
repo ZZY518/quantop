@@ -289,6 +289,11 @@ class AkShareDataSourceClient:
         code = symbol.split(".")[0].strip().upper()
         end_date = end_date or date.today()
         try:
+            # 注意：这里必须用不复权（adjust=""）。新浪的美股 qfq 序列不可信——
+            # 实测 XLK 2010-01-04 原始价 23.27 而 qfq 只有 3.40、XLE 2005 原始约 50
+            # 而 qfq 是 445（方向都相反），且早期区间大量 close=0 占位行。
+            # 代价是 ETF 分红除息日会造成小幅台阶（约 0.2~0.5%），
+            # 但比用错价的复权序列可靠。
             df = self.ak.stock_us_daily(symbol=code, adjust="")
         except (IndexError, KeyError, ValueError) as exc:
             raise DataSourceUnavailable(
@@ -297,6 +302,9 @@ class AkShareDataSourceClient:
         if df is None or df.empty:
             raise DataSourceUnavailable(f"no US daily data for {code}. Check the ticker.")
         rows = self._us_rows_from_frame(code, df)
+        # 新浪的前复权数据在早期区间会返回 close=0 的占位行，必须先剔除，
+        # 否则会污染 K 线、收益率和因子计算。
+        rows = [row for row in rows if row["close"] is not None and row["close"] > 0]
         if start_date is not None:
             rows = [row for row in rows if row["trade_date"] >= start_date]
         if end_date is not None:

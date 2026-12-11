@@ -5,7 +5,7 @@
         <div>
           <h1>东方财富人气榜</h1>
         </div>
-        <button class="secondary" @click="loadRows" :disabled="loading">
+        <button class="secondary" @click="loadRows(true)" :disabled="loading">
           {{ loading ? "刷新中..." : "刷新" }}
         </button>
       </div>
@@ -87,11 +87,11 @@ const loading = ref(false);
 const error = ref("");
 const fetchedAt = ref("");
 
-async function loadRows() {
+async function loadRows(refresh = false) {
   loading.value = true;
   error.value = "";
   try {
-    rows.value = await apiGet<HotRank[]>("/market/hot-rank?limit=50");
+    rows.value = await apiGet<HotRank[]>(`/market/hot-rank?limit=50${refresh ? "&refresh=true" : ""}`);
     fetchedAt.value = rows.value[0]?.fetched_at ? formatTime(rows.value[0].fetched_at) : "";
   } catch (err) {
     error.value = err instanceof Error ? err.message : "加载东方财富人气榜失败";

@@ -14,6 +14,10 @@
       <RouterLink to="/market">市场</RouterLink>
       <RouterLink to="/hot-rank">人气</RouterLink>
       <RouterLink to="/factors">因子</RouterLink>
+      <RouterLink to="/us-sectors">美股板块</RouterLink>
+      <RouterLink to="/us-concepts">美股概念</RouterLink>
+      <RouterLink to="/qdii">QDII基金</RouterLink>
+      <RouterLink to="/huawei">华为算力</RouterLink>
       <RouterLink to="/video">视频</RouterLink>
       <RouterLink to="/sync">同步</RouterLink>
       <RouterLink to="/scheduler">定时任务</RouterLink>

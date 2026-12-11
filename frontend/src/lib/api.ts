@@ -34,6 +34,9 @@ export type ChartBar = {
   close: number;
   volume: number;
   amount: number;
+  pre_close?: number | null;
+  change_amount?: number | null;
+  pct_chg?: number | null;
   ma5: number | null;
   ma10: number | null;
   ma20: number | null;
@@ -86,6 +89,199 @@ export type HotRank = {
   pct_chg: number | null;
   source: string;
   fetched_at: string;
+};
+
+export type UsSector = {
+  symbol: string;
+  name: string;
+  name_en: string;
+  tracked: boolean;
+  trade_date: string | null;
+  close: number | null;
+  pct_chg: number | null;
+  return_5d: number | null;
+  return_20d: number | null;
+  volume: number | null;
+  relative_20d: number | null;
+  rank: number | null;
+  live_price: number | null;
+  live_pct: number | null;
+  session: string | null;
+};
+
+export type UsConceptLeader = {
+  symbol: string;
+  name: string;
+  pct_chg: number;
+};
+
+export type UsConceptConstituent = UsConceptLeader & {
+  price: number;
+  regular_pct: number;
+};
+
+export type UsConcept = {
+  name: string;
+  emoji: string;
+  pct_chg: number | null;
+  count: number;
+  up: number;
+  down: number;
+  session: string;
+  leaders: UsConceptLeader[];
+  constituents: UsConceptConstituent[];
+  unlisted: string[];
+};
+
+export type UsConceptResponse = {
+  session: string;
+  updated_at: string;
+  symbols: number;
+  concepts: UsConcept[];
+};
+
+export type HuaweiMember = {
+  symbol: string;
+  code: string;
+  name: string;
+  price: number;
+  pct_chg: number;
+  amount: number;
+  high: number;
+  low: number;
+  industry: string;
+  segment: string;
+  hot_rank: number | null;
+};
+
+export type HuaweiPoolItem = {
+  symbol: string;
+  code: string;
+  name: string;
+  segment: string;
+  industry: string;
+  price: number;
+  pct_chg: number;
+  amount: number;
+  amount_rank: number | null;
+  hot_rank: number | null;
+  in_amount_top: boolean;
+  in_popular_top: boolean;
+};
+
+export type HuaweiHotPool = {
+  popular_size: number;
+  popular_count: number;
+  amount_sum: number;
+  combo: HuaweiPoolItem[];
+  amount_top: HuaweiPoolItem[];
+  popular_top: HuaweiPoolItem[];
+};
+
+export type HuaweiBoard = {
+  board: string;
+  count: number;
+};
+
+export type HuaweiSegment = {
+  segment: string;
+  pct_chg: number;
+  count: number;
+  up: number;
+  down: number;
+};
+
+export type HuaweiBoardResponse = {
+  board: string;
+  count: number;
+  up: number;
+  down: number;
+  pct_chg: number | null;
+  updated_at: string;
+  segments: HuaweiSegment[];
+  hot_pool: HuaweiHotPool;
+  members: HuaweiMember[];
+};
+
+export type DataSourceHealth = {
+  source: string;
+  state: "ok" | "cooldown" | "failed" | "idle";
+  cooldown_s: number;
+  latency_ms: number | null;
+  oks: number;
+  fails: number;
+  last_ok: string | null;
+  last_fail: string | null;
+  last_error: string;
+};
+
+export type DataSourceGroup = {
+  key: string;
+  label: string;
+  note: string;
+  default_chain: string[];
+  chain: string[];
+  env: string;
+  override: string | null;
+  sources: DataSourceHealth[];
+};
+
+export type QdiiIndex = {
+  label: string;
+  symbol: string;
+  pct: number | null;
+  pct_close: number | null;
+  pct_after: number | null;
+  session: string;
+};
+
+export type QdiiFund = {
+  code: string;
+  name: string;
+  short: string;
+  pct: number | null;
+  session: string;
+  pct_close: number | null;
+  pct_after: number | null;
+  covered: number;
+  as_of: string | null;
+  holdings_count: number;
+};
+
+export type QdiiFundsResponse = {
+  session: string;
+  updated_at: string;
+  indices: QdiiIndex[];
+  fx: { current: number | null; prev_close: number | null; pct: number };
+  funds: QdiiFund[];
+};
+
+export type QdiiConstituent = {
+  symbol: string;
+  name: string;
+  weight: number;
+  pct: number | null;
+  contribution: number | null;
+  close_pct: number | null;
+  after_pct: number | null;
+  close_contribution: number | null;
+  after_contribution: number | null;
+  price: number | null;
+};
+
+export type QdiiDetail = {
+  code: string;
+  name: string;
+  short: string;
+  session: string;
+  pct: number;
+  pct_close: number;
+  pct_after: number;
+  covered: number;
+  as_of: string | null;
+  base_as_of: string | null;
+  fx: { current: number | null; prev_close: number | null; pct: number };
+  constituents: QdiiConstituent[];
 };
 
 export type SyncLog = {

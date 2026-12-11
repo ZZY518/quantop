@@ -12,6 +12,7 @@ def normalize_price_series(rows: list[dict], jump_threshold: float = 0.25) -> li
 
     normalized = deepcopy(rows)
     changed = True
+    adjusted = False
     while changed:
         changed = False
         for index in range(len(normalized) - 1, 0, -1):
@@ -30,19 +31,37 @@ def normalize_price_series(rows: list[dict], jump_threshold: float = 0.25) -> li
                     value = row.get(field)
                     if value is not None:
                         row[field] = _mul(value, factor)
+            adjusted = True
             changed = True
 
     previous_close = None
     for row in normalized:
         close = row.get("close")
         if previous_close is None or close is None:
-            row["pre_close"] = close
-            row["change_amount"] = None
-            row["pct_chg"] = None
+            if adjusted:
+                row["pre_close"] = close
+                row["change_amount"] = None
+                row["pct_chg"] = None
+            else:
+                if row.get("pre_close") is None:
+                    row["pre_close"] = close
+                row["change_amount"] = row.get("change_amount")
+                row["pct_chg"] = row.get("pct_chg")
         else:
-            row["pre_close"] = previous_close
-            row["change_amount"] = _sub(close, previous_close)
-            row["pct_chg"] = _pct(close, previous_close)
+            # 数据源给了涨跌额/涨跌幅就直接用（东财、akshare 都带这两列），
+            # 只有缺失时才用收盘价推算。注意价格序列被跳变修正过时必须重算，
+            # 否则源给的涨跌幅和修正后的价格对不上。
+            if adjusted:
+                row["pre_close"] = previous_close
+                row["change_amount"] = _sub(close, previous_close)
+                row["pct_chg"] = _pct(close, previous_close)
+            else:
+                if row.get("pre_close") is None:
+                    row["pre_close"] = previous_close
+                if row.get("change_amount") is None:
+                    row["change_amount"] = _sub(close, previous_close)
+                if row.get("pct_chg") is None:
+                    row["pct_chg"] = _pct(close, previous_close)
         previous_close = close
     return normalized
 

@@ -138,16 +138,59 @@
         </table>
       </div>
     </section>
+
+    <section class="section">
+      <div class="section-head">
+        <div>
+          <h2>数据源</h2>
+          <p class="muted">
+            只读状态：每组按优先级尝试，失败的源会熔断 10 分钟。要改顺序用环境变量（如
+            <code>QUANTOP_US_QUOTE_SOURCES=tencent</code>），改完重启后端。
+          </p>
+        </div>
+        <button class="secondary" @click="loadDatasources" :disabled="dsLoading">
+          {{ dsLoading ? "刷新中" : "刷新" }}
+        </button>
+      </div>
+
+      <div class="ds-grid">
+        <div class="ds-group" v-for="group in datasources" :key="group.key">
+          <div class="ds-head">
+            <strong>{{ group.label }}</strong>
+            <span class="ds-active">{{ activeSource(group) }}</span>
+          </div>
+          <ul class="ds-list">
+            <li v-for="item in group.sources" :key="item.source">
+              <span class="ds-dot" :class="item.state"></span>
+              <span class="ds-name">{{ item.source }}</span>
+              <span class="ds-meta">
+                <template v-if="item.state === 'cooldown'">熔断中，{{ Math.ceil(item.cooldown_s / 60) }} 分钟后重试</template>
+                <template v-else-if="item.state === 'ok'">{{ item.latency_ms ?? "-" }}ms · 成功 {{ item.oks }}</template>
+                <template v-else-if="item.state === 'failed'">{{ item.last_error }}</template>
+                <template v-else>待用</template>
+              </span>
+            </li>
+          </ul>
+          <p class="ds-note">{{ group.note }}</p>
+        </div>
+      </div>
+      <p class="muted ds-empty" v-if="!dsLoading && datasources.length === 0">暂无数据源状态，点刷新试试。</p>
+      <p class="muted ds-empty">
+        东财板块成分 / F10 行业 / 人气榜、天天基金持仓属于独家数据，没有第二家可切，不在上表内。
+      </p>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
-import { apiDelete, apiGet, apiPost, type SyncLog } from "@/lib/api";
+import { apiDelete, apiGet, apiPost, type DataSourceGroup, type SyncLog } from "@/lib/api";
 
 type LogFeedLine = { time: string; text: string };
 
 const logs = ref<SyncLog[]>([]);
+const datasources = ref<DataSourceGroup[]>([]);
+const dsLoading = ref(false);
 const logFeed = ref<LogFeedLine[]>([]);
 const logFeedEl = ref<HTMLElement | null>(null);
 const lastFeedMessage = ref("");
@@ -456,10 +499,147 @@ function formatBeijingTime(value: string | null | undefined) {
   }).format(date);
 }
 
+async function loadDatasources() {
+  dsLoading.value = true;
+  try {
+    const payload = await apiGet<{ groups: DataSourceGroup[] }>("/datasources");
+    datasources.value = payload.groups ?? [];
+  } catch {
+    datasources.value = [];
+  } finally {
+    dsLoading.value = false;
+  }
+}
+
+function activeSource(group: DataSourceGroup) {
+  const ok = group.sources.find((item) => item.state === "ok");
+  if (ok) return ok.source;
+  const usable = group.sources.find((item) => item.state !== "cooldown");
+  return usable ? `${usable.source}（待用）` : "全部熔断";
+}
+
 onMounted(async () => {
+  loadDatasources();
   await loadLogs();
   connectSocket();
 });
 
 onBeforeUnmount(disconnectSocket);
 </script>
+
+<style scoped>
+.ds-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+}
+
+.ds-group {
+  border: 1px solid #e4e9ef;
+  border-radius: 12px;
+  background: #fff;
+  padding: 12px 14px;
+}
+
+.ds-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #eef1f5;
+}
+
+.ds-head strong {
+  font-size: 14px;
+}
+
+.ds-active {
+  font-size: 12px;
+  color: #0f766e;
+  background: #eef6f5;
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.ds-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.ds-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 13px;
+}
+
+.ds-dot {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #cbd3dd;
+}
+
+.ds-dot.ok {
+  background: #16a34a;
+}
+
+.ds-dot.cooldown {
+  background: #dc2626;
+}
+
+.ds-dot.failed {
+  background: #f59e0b;
+}
+
+.ds-name {
+  flex: 0 0 auto;
+  font-weight: 600;
+  color: #18202a;
+  min-width: 74px;
+}
+
+.ds-meta {
+  flex: 1;
+  min-width: 0;
+  color: #8a94a6;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #9aa3b2;
+  line-height: 1.6;
+}
+
+.ds-empty {
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.section-head {
+  align-items: flex-start !important;
+}
+
+.section-head > button.secondary {
+  justify-self: end !important;
+  width: fit-content !important;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .section-head {
+    justify-content: normal !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+</style>

@@ -9,6 +9,9 @@
         </div>
       </div>
 
+      <p class="muted" v-if="loading">数据加载中…</p>
+      <p class="error" v-if="error">{{ error }}</p>
+
       <template v-if="activeTab === 'candidates'">
       <div class="factor-explain">
         <div>
@@ -43,7 +46,7 @@
 
       <div class="section-head sub-head">
         <div>
-          <h2>回踩 MA5 回测</h2>
+          <h2>回踩 MA5 回测 <span class="muted count-text" v-if="ma5Backtest">共 {{ ma5Backtest.trade_count }} 笔 · 展示最近 {{ ma5Backtest.recent_trades.length }} 笔</span></h2>
           <p class="muted">以上方当前趋势人气候选为股票池，回看最近 500 个交易日内盘中回踩 MA5 买入、持有 5 个交易日的收益。</p>
         </div>
       </div>
@@ -104,7 +107,7 @@
       <div class="section-head sub-head">
         <div>
           <h2>成交额 + 人气 + 趋势候选</h2>
-          <p class="muted">成交额 Top 100 与人气榜 Top 100 交集，并满足宽松均线向上发散条件，允许回踩 MA5/MA10。</p>
+          <p class="muted">成交额 Top 100 与人气榜 Top 100 交集，并满足宽松均线向上发散条件，允许回踩 MA5/MA10。（按人气排名排序）</p>
         </div>
       </div>
 
@@ -124,7 +127,7 @@
               <th>MA5/MA20</th>
               <th>MA20/MA60</th>
               <th>20日收益</th>
-              <th>总分</th>
+              <th>横截面总分</th>
             </tr>
           </thead>
           <tbody>
@@ -154,7 +157,7 @@
       <div class="section-head sub-head">
         <div>
           <h2>评分版趋势候选</h2>
-          <p class="muted">保留成交额、人气、价格站上 MA20、MA20 高于 MA60、MA20 斜率向上的底线，再按均线强度、斜率、量能和位置综合排序。</p>
+          <p class="muted">保留成交额、人气、价格站上 MA20、MA20 高于 MA60、MA20 斜率向上的底线，再按均线强度、斜率、量能和位置综合排序。（按趋势评分排序）</p>
         </div>
       </div>
 
@@ -165,7 +168,7 @@
               <th>代码</th>
               <th>名称</th>
               <th>日期</th>
-              <th>评分</th>
+              <th>趋势评分</th>
               <th>成交额排名</th>
               <th>人气排名</th>
               <th>最新价</th>
@@ -192,7 +195,7 @@
               <td class="num" :class="valueClass(row.ma60_slope)">{{ formatRatio(row.ma60_slope) }}</td>
               <td class="num" :class="valueClass(row.ma5_spread)">{{ formatRatio(row.ma5_spread) }}</td>
               <td class="num" :class="valueClass(row.ma20_spread)">{{ formatRatio(row.ma20_spread) }}</td>
-              <td class="num">{{ formatRatio(row.amount_ratio_20d) }}</td>
+              <td class="num">{{ formatMultiple(row.amount_ratio_20d) }}</td>
               <td class="num" :class="valueClass(row.high_60d_dist)">{{ formatRatio(row.high_60d_dist) }}</td>
             </tr>
             <tr v-if="hotTrendScoredCandidates.length === 0">
@@ -281,7 +284,7 @@
               <td class="num up">{{ formatScore(row.total_score) }}</td>
             </tr>
             <tr v-if="scoreRank.length === 0">
-              <td colspan="9" class="muted">暂无横截面评分数据，请先同步或重算 v3 因子。</td>
+              <td colspan="9" class="muted">暂无横截面评分数据，请先同步或重算 v1 因子。</td>
             </tr>
           </tbody>
         </table>
@@ -293,31 +296,36 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { apiGet, type FactorScore, type HotRank, type HotTrendCandidate, type HotTrendScoredCandidate, type Ma5PullbackBacktest } from "@/lib/api";
+import { apiGet, type FactorScore, type HotTrendCandidate, type HotTrendScoredCandidate, type Ma5PullbackBacktest } from "@/lib/api";
 
 const activeTab = ref<"candidates" | "scores">("candidates");
+const loading = ref(true);
+const error = ref("");
 const scoreRank = ref<Array<FactorScore & { name?: string }>>([]);
 const hotTrendCandidates = ref<HotTrendCandidate[]>([]);
 const hotTrendScoredCandidates = ref<HotTrendScoredCandidate[]>([]);
 const ma5Backtest = ref<Ma5PullbackBacktest | null>(null);
 
 onMounted(async () => {
-  await apiGet<HotRank[]>("/market/hot-rank?limit=100").catch(() => []);
-  const [scores, candidates, scoredCandidates] = await Promise.allSettled([
+  const [scores, candidates, scoredCandidates, backtest] = await Promise.allSettled([
     apiGet<Array<FactorScore & { name?: string }>>("/market/factor-scores?period=1d&limit=50"),
     apiGet<HotTrendCandidate[]>("/market/hot-trend-candidates?amount_limit=100&hot_limit=100"),
     apiGet<HotTrendScoredCandidate[]>("/market/hot-trend-scored-candidates?amount_limit=100&hot_limit=100&limit=30"),
+    apiGet<Ma5PullbackBacktest>(
+      "/market/ma5-pullback-backtest?amount_limit=100&hot_limit=100&hold_days=5&recent_limit=30&lookback_days=500",
+    ),
   ]);
   if (scores.status === "fulfilled") scoreRank.value = scores.value;
   if (candidates.status === "fulfilled") hotTrendCandidates.value = candidates.value;
   if (scoredCandidates.status === "fulfilled") hotTrendScoredCandidates.value = scoredCandidates.value;
-  const backtest = await apiGet<Ma5PullbackBacktest>(
-    "/market/ma5-pullback-backtest?amount_limit=100&hot_limit=100&hold_days=5&recent_limit=30&lookback_days=500",
-  ).then(
-    (value) => ({ status: "fulfilled" as const, value }),
-    (reason) => ({ status: "rejected" as const, reason }),
-  );
   if (backtest.status === "fulfilled") ma5Backtest.value = backtest.value;
+
+  const failures = [scores, candidates, scoredCandidates, backtest].filter((item) => item.status === "rejected");
+  if (failures.length > 0) {
+    const reason = (failures[0] as PromiseRejectedResult).reason;
+    error.value = `有 ${failures.length} 个接口加载失败：${reason instanceof Error ? reason.message : String(reason)}`;
+  }
+  loading.value = false;
 });
 
 function formatScore(value: number | string | null | undefined) {
@@ -342,6 +350,12 @@ function formatRatio(value: number | string | null | undefined) {
   if (value == null) return "-";
   const numeric = Number(value);
   return Number.isFinite(numeric) ? `${(numeric * 100).toFixed(2)}%` : "-";
+}
+
+function formatMultiple(value: number | string | null | undefined) {
+  if (value == null) return "-";
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? `${numeric.toFixed(2)}x` : "-";
 }
 
 function formatAmount(value: number | string | null | undefined) {

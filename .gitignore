@@ -20,3 +20,5 @@ data/runtime_state.json
 .env.*
 !.env.example
 data/videos/
+data/qdii_holdings.json
+data/em_board_cache.json

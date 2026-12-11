@@ -24,9 +24,9 @@ function render() {
 
   const dates = props.rows.map((row) => row.trade_date);
   const kData = props.rows.map((row) => [num(row.open), num(row.close), num(row.low), num(row.high)]);
-  const amountData = props.rows.map((row, index) => ({
+  const amountData = props.rows.map((row) => ({
     value: num(row.amount),
-    itemStyle: { color: isUp(row, index) ? "#d93025" : "#008f5d" },
+    itemStyle: { color: isUp(row) ? "#d93025" : "#008f5d" },
   }));
   const maxAmount = Math.max(...props.rows.map((row) => num(row.amount) || 0), 1);
 
@@ -181,10 +181,9 @@ function tooltipFormatter(params: unknown) {
   const index = first?.dataIndex ?? 0;
   const row = props.rows[index];
   if (!row) return "";
-  const prevClose = index > 0 ? num(props.rows[index - 1].close) : null;
-  const close = num(row.close) || 0;
-  const change = prevClose == null ? null : close - prevClose;
-  const pct = prevClose ? (change! / prevClose) * 100 : null;
+  // 涨跌额/涨跌幅由后端给，前端不再拿相邻收盘价推算
+  const change = row.change_amount != null ? num(row.change_amount) : null;
+  const pct = row.pct_chg != null ? num(row.pct_chg) : null;
   const cls = change == null || change >= 0 ? "tooltip-up" : "tooltip-down";
   return `
     <div class="chart-tooltip">
@@ -199,9 +198,10 @@ function tooltipFormatter(params: unknown) {
   `;
 }
 
-function isUp(row: ChartBar, index: number) {
-  if (index === 0) return (num(row.close) || 0) >= (num(row.open) || 0);
-  return (num(row.close) || 0) >= (num(props.rows[index - 1].close) || 0);
+function isUp(row: ChartBar) {
+  // 用后端给的涨跌幅判断红绿，缺失时按当日开盘价比较（同一根 K 线内部，不跨行）
+  if (row.pct_chg != null) return Number(row.pct_chg) >= 0;
+  return (num(row.close) || 0) >= (num(row.open) || 0);
 }
 
 function zoomStart() {

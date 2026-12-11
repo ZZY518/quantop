@@ -9,9 +9,12 @@ from sqlalchemy.orm import Session
 
 from app.core.constants import FACTOR_SET, FACTOR_VERSION, SCORE_VERSION
 from app.core.database import SessionLocal, get_db
+from app.core.datasources import describe as describe_datasources
 from app.core.runtime_state import SUPPORTED_DATA_SOURCES, get_data_source, request_stop, set_data_source
+from app.core.us_sectors import US_SECTORS
 from app.core.ws_logs import log_broadcaster, publish_sync_log
 from app.models.sync_log import SyncTaskLog
+from app.data_sources import quote_health
 from app.data_sources.factory import DataSourceUnavailable
 from app.models.domain import Job
 from app.models.scheduler_config import SchedulerConfig, SUPPORTED_TASK_TYPES
@@ -31,6 +34,8 @@ from app.schemas.domain import (
     StrategySignalRead,
 )
 from app.services.job_service import cancel_job, create_job
+from app.services.huawei_service import get_huawei_board, list_huawei_boards
+from app.services.qdii_service import get_qdii_detail, list_qdii_funds
 from app.services.query_service import (
     get_asset,
     get_backtest,
@@ -47,6 +52,8 @@ from app.services.query_service import (
 )
 from app.services.sync_bridge_service import run_listing_history_task, run_rebuild_task, run_sync_task
 from app.services.sync_service import SyncService
+from app.services.us_concept_service import list_us_concepts
+from app.services.us_sector_service import list_us_sectors
 from app.services.video_render_service import VIDEO_ROOT
 from app.services.hot_rank_service import hot_rank
 from app.jobs.scheduler import reload_scheduler_jobs, scheduler_holder
@@ -348,6 +355,9 @@ def get_stock_chart(
                 "volume": bar.volume,
                 "amount": bar.amount,
                 "adjust": bar.adjust,
+                "pre_close": bar.pre_close,
+                "change_amount": bar.change_amount,
+                "pct_chg": bar.pct_chg,
                 "ma5": values.get("ma5"),
                 "ma10": values.get("ma10"),
                 "ma20": values.get("ma20"),
@@ -711,6 +721,75 @@ def rebuild_all_factors(background_tasks: BackgroundTasks, db: Session = Depends
     return _sync_log_to_dict(log)
 
 
+@router.get("/market/huawei-boards")
+def get_huawei_boards():
+    try:
+        return list_huawei_boards()
+    except DataSourceUnavailable as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/market/huawei-chain")
+def get_huawei_chain(board: str = "华为昇腾", refresh: bool = False):
+    try:
+        return get_huawei_board(board, force=refresh)
+    except DataSourceUnavailable as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/market/qdii-funds")
+def get_qdii_funds(refresh: bool = False, refresh_holdings: bool = False):
+    return list_qdii_funds(force=refresh, force_holdings=refresh_holdings)
+
+
+@router.get("/market/qdii-funds/{code}")
+def get_qdii_fund(code: str):
+    try:
+        return get_qdii_detail(code)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="fund not found") from exc
+
+
+@router.get("/market/us-concepts")
+def get_us_concepts(refresh: bool = False):
+    try:
+        return list_us_concepts(force=refresh)
+    except DataSourceUnavailable as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/market/us-sectors")
+def get_us_sectors(db: Session = Depends(get_db)):
+    return list_us_sectors(db)
+
+
+@router.post("/sync/us-sectors")
+def sync_us_sectors(background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    running = db.scalars(
+        select(SyncTaskLog)
+        .where(SyncTaskLog.task_name == "us_sector_sync", SyncTaskLog.status == "running")
+        .order_by(desc(SyncTaskLog.start_time))
+        .limit(1)
+    ).first()
+    if running:
+        return _sync_log_to_dict(running)
+    log = SyncTaskLog(
+        task_name="us_sector_sync",
+        source=get_data_source(),
+        biz_date=date.today(),
+        status="running",
+        start_time=datetime.utcnow(),
+        progress_total=len(US_SECTORS),
+        progress_done=0,
+        progress_message="queued",
+    )
+    db.add(log)
+    db.commit()
+    db.refresh(log)
+    background_tasks.add_task(_run_us_sector_sync_background, log.id)
+    return _sync_log_to_dict(log)
+
+
 @router.get("/settings/data-source")
 def get_runtime_data_source():
     return {"current": get_data_source(), "options": list(SUPPORTED_DATA_SOURCES)}
@@ -722,6 +801,17 @@ def update_runtime_data_source(source: str = Query(..., pattern="^(akshare|baost
         return {"current": set_data_source(source), "options": list(SUPPORTED_DATA_SOURCES)}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/datasources")
+def list_datasources():
+    """行情源只读状态：优先级、当前生效、熔断与延迟。不提供修改，改顺序用环境变量。"""
+    return {
+        "groups": [
+            {**group, "sources": quote_health.snapshot(group["key"], group["chain"])}
+            for group in describe_datasources()
+        ]
+    }
 
 
 @router.get("/jobs/{job_id}", response_model=JobRead)
@@ -738,6 +828,41 @@ def cancel(job_id: int, db: Session = Depends(get_db)):
     if job is None:
         raise HTTPException(status_code=404, detail="job not found")
     return job
+
+
+def _run_us_sector_sync_background(log_id: int) -> None:
+    db = SessionLocal()
+    try:
+        service = SyncService(db)
+        failures: list[str] = []
+        for index, item in enumerate(US_SECTORS, start=1):
+            log = db.get(SyncTaskLog, log_id)
+            if log is None:
+                return
+            try:
+                service.sync_us_stock(item["symbol"])
+            except Exception as exc:
+                failures.append(f"{item['symbol']}: {exc}")
+                db.rollback()
+                log = db.get(SyncTaskLog, log_id)
+                if log is None:
+                    return
+            log.progress_done = index
+            log.progress_message = f"{item['name']}({item['symbol']})"
+            db.commit()
+
+        log = db.get(SyncTaskLog, log_id)
+        if log is None:
+            return
+        log.total_count = len(US_SECTORS)
+        log.success_count = len(US_SECTORS) - len(failures)
+        log.fail_count = len(failures)
+        log.status = "success" if not failures else ("partial_success" if log.success_count else "failed")
+        log.error_message = "; ".join(failures)[:1000] if failures else None
+        log.end_time = datetime.utcnow()
+        db.commit()
+    finally:
+        db.close()
 
 
 def _job_to_sync_log(job: Job) -> dict:

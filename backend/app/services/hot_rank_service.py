@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone, timedelta
+from threading import Lock, Thread
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -10,19 +12,70 @@ from app.models.domain import Asset, MarketBar
 from app.services.factor_cache_service import (
     clear_derived_factor_analysis_cache,
     get_hot_rank_cache,
+    hot_rank_cache_age,
     set_hot_rank_cache,
 )
 
 
-def hot_rank(limit: int = 100, db: Session | None = None, refresh: bool = False) -> list[dict]:
-    if not refresh:
-        cached = get_hot_rank_cache(limit)
-        if cached is not None:
-            return cached
+HOT_RANK_TTL_SECONDS = 60
 
+_fetch_lock = Lock()
+_refresh_flag_lock = Lock()
+_refreshing = False
+
+
+def hot_rank(limit: int = 100, db: Session | None = None, refresh: bool = False) -> list[dict]:
     if refresh:
         clear_derived_factor_analysis_cache()
+        return _fetch_hot_rank(limit, db, force=True)
 
+    cached = get_hot_rank_cache(limit)
+    if cached is None:
+        return _fetch_hot_rank(limit, db)
+
+    age = hot_rank_cache_age(limit)
+    if age is not None and age < HOT_RANK_TTL_SECONDS:
+        return cached
+
+    _refresh_in_background(limit)
+    return cached
+
+
+def _fetch_hot_rank(limit: int, db: Session | None, force: bool = False) -> list[dict]:
+    with _fetch_lock:
+        if not force:
+            cached = get_hot_rank_cache(limit)
+            age = hot_rank_cache_age(limit)
+            if cached is not None and age is not None and age < HOT_RANK_TTL_SECONDS:
+                return cached
+        return _build_hot_rank(limit, db)
+
+
+def _refresh_in_background(limit: int) -> None:
+    global _refreshing
+    with _refresh_flag_lock:
+        if _refreshing:
+            return
+        _refreshing = True
+
+    def run() -> None:
+        global _refreshing
+        from app.core.database import SessionLocal
+
+        db = SessionLocal()
+        try:
+            _fetch_hot_rank(limit, db)
+        except Exception:
+            pass
+        finally:
+            db.close()
+            with _refresh_flag_lock:
+                _refreshing = False
+
+    Thread(target=run, daemon=True, name="hot-rank-refresh").start()
+
+
+def _build_hot_rank(limit: int, db: Session | None) -> list[dict]:
     client = EastmoneyHotRankClient()
     fetched_at = datetime.now(timezone(timedelta(hours=8)))
     rows = client.get_hot_rank(limit=limit)
