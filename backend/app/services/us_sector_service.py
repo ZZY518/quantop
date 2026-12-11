@@ -7,7 +7,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.constants import DEFAULT_ADJUST
+from app.core.datasources import chain_for
 from app.core.us_sectors import US_SECTORS
+from app.data_sources.nasdaq_quote_client import NasdaqExtendedClient, session_market
 from app.data_sources.sina_us_quote_client import SinaUsQuoteClient
 from app.models.domain import MarketBar
 
@@ -66,20 +68,59 @@ def list_us_sectors(db: Session) -> list[dict]:
 
 
 def _apply_live_quotes(rows: list[dict]) -> None:
+    symbols = [item["symbol"] for item in US_SECTORS]
+    chain = chain_for("us_extended")
+    market = session_market()
+
+    # 盘前/盘后优先用纳斯达克官方接口（只有它稳定给出扩展时段价），失败再退回新浪。
+    # 它的冷启动要几秒，所以缓存没热时先让新浪顶着，同时后台去抓，下次进来就是纳斯达克的数据。
+    if market and "nasdaq" in chain:
+        client = NasdaqExtendedClient()
+        needed = max(3, len(symbols) // 2)
+        if client.coverage(symbols, market) < needed:
+            client.warm_async(symbols, assetclass="etf", market=market)
+        else:
+            extended = _nasdaq_quotes(symbols, market)
+            if len(extended) >= needed:
+                _fill_from(rows, extended)
+                # 纳斯达克没返回的那几只，用新浪补齐，别让它们掉回日线
+                missing = [row["symbol"] for row in rows if row["live_price"] is None]
+                if missing:
+                    gap = _sina_quotes(missing)
+                    _fill_from([row for row in rows if row["symbol"] in missing], gap)
+                return
+
+    _fill_from(rows, _sina_quotes(symbols))
+
+
+def _sina_quotes(symbols: list[str]) -> dict[str, dict]:
     try:
-        quotes = SinaUsQuoteClient().get_quotes([item["symbol"] for item in US_SECTORS])
+        return SinaUsQuoteClient().get_quotes(symbols)
     except Exception:
-        quotes = {}
+        return {}
+
+
+def _nasdaq_quotes(symbols: list[str], market: str) -> dict[str, dict]:
+    try:
+        return NasdaqExtendedClient().get_quotes(symbols, assetclass="etf", market=market)
+    except Exception:
+        return {}
+
+
+def _fill_from(rows: list[dict], quotes: dict[str, dict]) -> None:
     for row in rows:
         quote = quotes.get(row["symbol"])
         if quote is None:
             row["live_price"] = None
             row["live_pct"] = None
             row["session"] = None
+            row["live_source"] = None
             continue
         row["live_price"] = round(float(quote["price"]), 2)
-        row["live_pct"] = round(float(quote["session_pct"]), 2) if quote.get("session_pct") is not None else None
+        session_pct = quote.get("session_pct")
+        row["live_pct"] = round(float(session_pct), 2) if session_pct is not None else None
         row["session"] = quote.get("session")
+        row["live_source"] = quote.get("source") or "sina"
 
 
 def _display_pct(row: dict) -> float | None:

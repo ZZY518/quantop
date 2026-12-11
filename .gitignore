@@ -22,3 +22,10 @@ data/runtime_state.json
 data/videos/
 data/qdii_holdings.json
 data/em_board_cache.json
+
+# 本地调试用的临时文件
+_m.txt
+_msg.txt
+_commit_msg.txt
+backend/_tmp_*.py
+backend/_tmp_*.json

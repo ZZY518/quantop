@@ -17,6 +17,12 @@ GROUPS: dict[str, dict] = {
         "note": "新浪独有盘后价；腾讯兜底但没有盘后",
         "env": "QUANTOP_US_QUOTE_SOURCES",
     },
+    "us_extended": {
+        "label": "美股盘前/盘后",
+        "chain": ("nasdaq", "sina"),
+        "note": "纳斯达克官方扩展时段接口；失败时退回新浪，两者都没有就只显示收盘",
+        "env": "QUANTOP_US_EXTENDED_SOURCES",
+    },
     "fx": {
         "label": "美元兑人民币",
         "chain": ("sina", "eastmoney", "ecb"),
