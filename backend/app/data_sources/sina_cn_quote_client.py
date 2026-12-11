@@ -11,6 +11,8 @@ from app.data_sources.factory import DataSourceUnavailable
 from app.data_sources.tencent_cn_quote_client import TencentCnQuoteClient
 
 BATCH_SIZE = 40
+# 同 sina_us：连接 3 秒快失败，读取放宽到 12 秒
+SINA_TIMEOUT = (3, 12)
 SINA_URL = "https://hq.sinajs.cn/list={codes}"
 LINE_RE = re.compile(r'var hq_str_([a-z]{2}\d{6})="(.*)";')
 # 新浪行情域名时不时整段 TCP 连不上，所以腾讯做主源、新浪做备用。
@@ -67,7 +69,7 @@ class SinaCnQuoteClient:
     def _fetch(self, symbols: list[str]) -> dict[str, dict]:
         codes = ",".join(_sina_code(symbol) for symbol in symbols)
         try:
-            response = self.session.get(SINA_URL.format(codes=codes), timeout=3)
+            response = self.session.get(SINA_URL.format(codes=codes), timeout=SINA_TIMEOUT)
             response.raise_for_status()
         except requests.RequestException as exc:
             raise DataSourceUnavailable(f"Sina CN quote request failed: {exc}") from exc

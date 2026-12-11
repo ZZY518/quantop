@@ -16,7 +16,11 @@ ECB_URL = "https://api.frankfurter.app/latest"
 EMPTY = {"current": None, "prev_close": None, "pct": 0.0, "source": "none"}
 
 
-def get_usdcny(timeout: float = 8) -> dict:
+# 腾讯云等机房到新浪的读取较慢，用 (连接, 读取) 分开控制
+SINA_TIMEOUT = (3, 12)
+
+
+def get_usdcny(timeout=8) -> dict:
     """USD/CNY。返回结构：current / prev_close / pct / source。"""
     fetchers = {
         "sina": _from_sina,
@@ -42,12 +46,12 @@ def get_usdcny(timeout: float = 8) -> dict:
     return dict(EMPTY)
 
 
-def _from_sina(timeout: float) -> dict | None:
+def _from_sina(timeout) -> dict | None:
     """新浪即期。字段：3 昨收、8 现价、1 买入价。"""
     response = requests.get(
         SINA_URL,
         headers={"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"},
-        timeout=timeout,
+        timeout=SINA_TIMEOUT,
     )
     response.raise_for_status()
     text = response.content.decode("gbk", errors="ignore")
@@ -64,7 +68,7 @@ def _from_sina(timeout: float) -> dict | None:
     return {"current": current, "prev_close": prev_close, "pct": round(pct, 4), "source": "sina"}
 
 
-def _from_eastmoney(timeout: float) -> dict | None:
+def _from_eastmoney(timeout) -> dict | None:
     response = requests.get(
         EM_URL,
         params={"fltt": "2", "invt": "2", "fields": "f43,f60,f57,f58", "secid": EM_SECID},
@@ -86,7 +90,7 @@ def _from_eastmoney(timeout: float) -> dict | None:
     }
 
 
-def _from_ecb(timeout: float) -> dict | None:
+def _from_ecb(timeout) -> dict | None:
     """ECB 每日参考汇率，一天一个值，只用于兜底显示。"""
     response = requests.get(
         ECB_URL,

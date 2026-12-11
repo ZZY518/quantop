@@ -12,6 +12,9 @@ from app.data_sources.factory import DataSourceUnavailable
 from app.data_sources.tencent_us_quote_client import TencentUsQuoteClient
 
 BATCH_SIZE = 40
+# 之前设 3 秒是为了快速跳过失效域名，但云服务器读响应经常超过 3 秒，
+# 会误判成不可用并熔断 10 分钟。连接仍然 3 秒快失败，读取放宽到 12 秒。
+SINA_TIMEOUT = (3, 12)
 SINA_URL = "https://hq.sinajs.cn/list={codes}"
 LINE_RE = re.compile(r'var hq_str_gb_([a-z0-9.\-]+)="(.*)";')
 
@@ -69,14 +72,22 @@ class SinaUsQuoteClient:
 
     def _fetch_chunk(self, symbols: list[str]) -> dict[str, dict]:
         codes = ",".join(f"gb_{symbol.lower()}" for symbol in symbols)
-        try:
-            response = self.session.get(
-                SINA_URL.format(codes=codes),
-                timeout=3,
-            )
-            response.raise_for_status()
-        except requests.RequestException as exc:
-            raise DataSourceUnavailable(f"Sina US quote request failed: {exc}") from exc
+        last_error: Exception | None = None
+        # 云服务器到新浪偶尔会慢一拍，读超时重试一次再判死刑
+        for _ in range(2):
+            try:
+                response = self.session.get(
+                    SINA_URL.format(codes=codes),
+                    # (连接超时, 读超时)：连接要快失败，读完允许慢一些
+                    timeout=SINA_TIMEOUT,
+                )
+                response.raise_for_status()
+                break
+            except requests.RequestException as exc:
+                last_error = exc
+                time.sleep(0.3)
+        else:
+            raise DataSourceUnavailable(f"Sina US quote request failed: {last_error}") from last_error
 
         text = response.content.decode("gbk", errors="ignore")
         quotes: dict[str, dict] = {}

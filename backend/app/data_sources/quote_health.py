@@ -5,7 +5,7 @@ from threading import Lock
 
 # 行情源整体不可用（DNS 通但 TCP 连不上）时先熔断一段时间，
 # 否则每个请求都要白等一轮超时才会走备用源。
-COOLDOWN_SECONDS = 600.0
+COOLDOWN_SECONDS = 300.0
 
 _lock = Lock()
 # key 形如 "cn_quote/tencent"，一个源在同一组数据里的健康和别的组互不影响
