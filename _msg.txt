@@ -1,0 +1,7 @@
+style: mobile layout for the four new pages
+
+- summary/index cards go 2-up on phones instead of one tall column
+- segment and concept cards switch to a 2-row grid (emoji + name + pct / meta below)
+  so names stop wrapping to three lines
+- override the global button { width: 100% } inside .segmented so 刷新 stays compact
+- shrink table cell padding and font on narrow screens, keep horizontal scroll

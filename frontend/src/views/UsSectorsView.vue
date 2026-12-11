@@ -258,4 +258,37 @@ onMounted(load);
   color: #5b6472;
   background: #eef1f5;
 }
+
+/* 手机：摘要卡两列、按钮不铺满、表格缩字 */
+@media (max-width: 560px) {
+  .segmented {
+    flex-wrap: wrap;
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .segmented button {
+    width: auto !important;
+  }
+  .market-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  .market-summary div {
+    padding: 10px !important;
+    min-width: 0 !important;
+  }
+  .market-summary strong {
+    font-size: 18px !important;
+    margin-top: 4px !important;
+  }
+  .market-summary span {
+    font-size: 12px !important;
+  }
+  .quote-table th,
+  .quote-table td {
+    padding: 8px 6px !important;
+    font-size: 13px !important;
+  }
+}
 </style>
+

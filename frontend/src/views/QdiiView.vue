@@ -356,4 +356,54 @@ onMounted(() => load());
   font-weight: 400;
   margin-left: 8px;
 }
+
+/* 手机：指数卡两列，基金行压紧，按钮不铺满 */
+@media (max-width: 560px) {
+  .segmented {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .segmented button {
+    width: auto !important;
+  }
+  .index-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    margin-top: 12px;
+  }
+  .index-card {
+    padding: 10px 12px !important;
+    gap: 2px;
+  }
+  .index-card span {
+    font-size: 12px;
+  }
+  .index-card strong {
+    font-size: 18px;
+  }
+  .mode-note {
+    font-size: 12px !important;
+    line-height: 1.6;
+  }
+  .fund-row {
+    padding: 12px 14px !important;
+    gap: 8px !important;
+  }
+  .fund-main {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .fund-name {
+    font-size: 14px;
+  }
+  .fund-pct {
+    font-size: 18px;
+  }
+  .quote-table th,
+  .quote-table td {
+    padding: 8px 6px !important;
+    font-size: 13px !important;
+  }
+}
 </style>
+

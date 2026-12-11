@@ -629,4 +629,96 @@ onMounted(() => load());
     justify-self: start;
   }
 }
+
+/* 手机：摘要卡两列、环节卡两列，表格缩小字号 */
+@media (max-width: 560px) {
+  .market-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  .market-summary div {
+    padding: 10px !important;
+    min-width: 0 !important;
+  }
+  .market-summary strong {
+    font-size: 18px !important;
+    margin-top: 4px !important;
+  }
+  .market-summary span {
+    font-size: 12px !important;
+  }
+  .seg-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  /* 卡片改成 2 行网格：emoji + 名称 + 涨跌 / 下方一行涨跌家数 */
+  .seg-card {
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 4px;
+    row-gap: 2px;
+    padding: 8px !important;
+  }
+  .seg-emoji {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 15px !important;
+  }
+  .seg-body {
+    display: contents;
+  }
+  .seg-name {
+    grid-column: 2;
+    grid-row: 1;
+    font-size: 12.5px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .seg-meta {
+    grid-column: 2 / span 2;
+    grid-row: 2;
+    margin-top: 0 !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .seg-pct {
+    grid-column: 3;
+    grid-row: 1;
+    font-size: 12px !important;
+  }
+  .seg-name {
+    font-size: 13px !important;
+  }
+  .seg-meta {
+    font-size: 11px !important;
+  }
+  .seg-pct {
+    font-size: 13px !important;
+  }
+  .seg-emoji {
+    font-size: 18px !important;
+  }
+  .quote-table th,
+  .quote-table td {
+    padding: 8px 6px !important;
+    font-size: 13px !important;
+  }
+  .pool-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .combo-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .pool-chips {
+    gap: 6px !important;
+  }
+  .pool-chips span {
+    font-size: 11px !important;
+    padding: 3px 8px !important;
+  }
+}
 </style>
+

@@ -261,4 +261,77 @@ onMounted(() => load());
   margin-top: 12px;
   font-size: 13px;
 }
+
+/* 手机：概念卡两列、摘要卡两列、表格缩字 */
+@media (max-width: 560px) {
+  .market-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  .market-summary div {
+    padding: 10px !important;
+    min-width: 0 !important;
+  }
+  .market-summary strong {
+    font-size: 18px !important;
+    margin-top: 4px !important;
+  }
+  .market-summary span {
+    font-size: 12px !important;
+  }
+  .concept-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  /* 卡片改成 2 行网格：emoji + 名称 + 涨跌 / 下方一行涨跌家数 */
+  .concept-card {
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 6px;
+    row-gap: 2px;
+    padding: 8px 10px !important;
+  }
+  .concept-emoji {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 16px;
+  }
+  .concept-body {
+    display: contents;
+  }
+  .concept-name {
+    grid-column: 2;
+    grid-row: 1;
+    font-size: 12.5px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .concept-pct {
+    font-size: 12.5px !important;
+  }
+  .concept-meta {
+    grid-column: 2 / span 2;
+    grid-row: 2;
+    margin-top: 0 !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .concept-pct {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .section-head > button {
+    width: auto !important;
+    justify-self: end;
+  }
+  .quote-table th,
+  .quote-table td {
+    padding: 8px 6px !important;
+    font-size: 13px !important;
+  }
+}
 </style>
+
