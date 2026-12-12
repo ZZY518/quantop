@@ -29,3 +29,4 @@ _msg.txt
 _commit_msg.txt
 backend/_tmp_*.py
 backend/_tmp_*.json
+data/us_concepts_snapshot.json

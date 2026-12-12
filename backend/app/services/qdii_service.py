@@ -26,6 +26,7 @@ _holdings_loaded_at: datetime | None = None
 _holdings_refreshing = False
 _quote_cache: dict | None = None
 _quote_cache_at: datetime | None = None
+_quote_refreshing = False
 
 
 def list_qdii_funds(force: bool = False, force_holdings: bool = False) -> dict:
@@ -42,6 +43,12 @@ def list_qdii_funds(force: bool = False, force_holdings: bool = False) -> dict:
         )
         if fresh and not force:
             return _quote_cache
+        stale = _quote_cache
+
+    # 缓存过期时先把旧数据返回，后台重建：服务器上新浪不通时一次重建要等好几个超时
+    if stale is not None and not force:
+        _refresh_quotes_in_background()
+        return stale
 
     client = SinaUsQuoteClient()
     symbols = sorted({row["symbol"] for fund in _holdings_cache.values() for row in fund.get("holdings", [])})
@@ -139,6 +146,27 @@ def list_qdii_funds(force: bool = False, force_holdings: bool = False) -> dict:
         _quote_cache = payload
         _quote_cache_at = datetime.now(timezone.utc)
     return payload
+
+
+def _refresh_quotes_in_background() -> None:
+    global _quote_refreshing
+
+    with _lock:
+        if _quote_refreshing:
+            return
+        _quote_refreshing = True
+
+    def run() -> None:
+        global _quote_refreshing
+        try:
+            list_qdii_funds(force=True)
+        except Exception:
+            pass
+        finally:
+            with _lock:
+                _quote_refreshing = False
+
+    Thread(target=run, daemon=True, name="qdii-quotes-refresh").start()
 
 
 def get_qdii_detail(code: str) -> dict:
