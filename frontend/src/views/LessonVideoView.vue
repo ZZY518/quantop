@@ -68,7 +68,7 @@
 import { computed, onMounted, ref } from "vue";
 import { apiGet, apiPost } from "@/lib/api";
 
-type Scene = { title: string; text: string; chart: string; points?: string };
+type Scene = { title: string; text: string; chart: string; points?: string; tone?: string };
 
 const title = ref("3 分钟搞懂 MACD");
 const subtitle = ref("第 1 课 · 指标入门");
@@ -84,25 +84,25 @@ const estimate = computed(() => Math.max(10, scenes.value.length * 9));
 const MACD_TEMPLATE: Scene[] = [
   {
     title: "MACD 到底是什么",
-    text: "它不是价格，而是两条均线的距离\n快线叫 DIF，慢线叫 DEA\n两条线拉开的幅度，就是趋势的力度",
+    text: "它不是价格，而是两条均线的距离\n快线 DIF = 12 日均线 − 26 日均线\n距离越大，趋势越强；距离收敛，趋势在减弱",
     points: "MACD = 均线之间的距离",
     chart: "",
   },
   {
     title: "三根东西：DIF、DEA、柱子",
-    text: "DIF 是 12 日和 26 日均线的差\nDEA 是 DIF 再平滑一次，反应更慢\n柱状图 = (DIF - DEA) × 2，代表动能",
+    text: "DIF 反应最近的快慢差\nDEA 是 DIF 再平滑一次，反应更慢\n柱子 = (DIF − DEA) × 2，代表当下动能",
     points: "柱子翻红，动能转多",
     chart: "macd",
   },
   {
     title: "金叉：柱子由绿转红",
-    text: "DIF 从下往上穿过 DEA\n柱子由绿变红，说明短期在加速\n零轴之上的金叉，可信度最高",
+    text: "DIF 从下往上穿过 DEA\n柱子由绿翻红，说明短期在加速\n零轴之上的金叉，可信度最高",
     points: "金叉只是加速，不是买点保证",
     chart: "macd",
   },
   {
     title: "死叉：柱子由红转绿",
-    text: "DIF 从上往下穿过 DEA\n动能开始衰减，价格往往还在涨\n这是提示你降风险，不是让你清仓",
+    text: "DIF 从上往下穿过 DEA\n动能衰减，价格往往还在涨\n这是降仓信号，不是清仓命令",
     points: "死叉先减仓，别一把梭",
     chart: "macd",
   },
@@ -114,19 +114,33 @@ const MACD_TEMPLATE: Scene[] = [
   },
   {
     title: "背离：最值钱的用法",
-    text: "股价创新高，MACD 却没创新高 → 顶背离\n股价创新低，MACD 却没创新低 → 底背离\n背离出现，说明原来的趋势在衰竭",
+    text: "股价创新高，MACD 没创新高 → 顶背离\n股价创新低，MACD 没创新低 → 底背离\n背离出现，说明原有趋势在衰竭",
     points: "背离是预警，不是立即反转",
     chart: "macd",
   },
   {
-    title: "三个常见误区",
-    text: "一、看到金叉就买，不看零轴位置\n二、震荡市里频繁操作，来回被打\n三、把滞后指标当成预测工具",
-    points: "指标是镜子，不是水晶球",
+    title: "优点：为什么它流行",
+    text: "把趋势和动能合成一个指标，一眼可读\n均线平滑后噪音少，适合过滤日常波动\n信号客观可量化，便于复盘和回测",
+    points: "适合看趋势节奏，不适合抢短",
+    tone: "pros",
     chart: "",
   },
   {
-    title: "一句话总结",
-    text: "MACD 不告诉你未来会怎样\n它只告诉你：现在是加速还是减速\n用它管理节奏，别用它代替判断",
+    title: "缺点：它不擅长什么",
+    text: "天生滞后，拐点出现时价格已经走了一段\n震荡市里金叉死叉频繁，来回打脸\n默认 12/26/9 参数并不适合所有人",
+    points: "别用它在横盘里做短线",
+    tone: "cons",
+    chart: "",
+  },
+  {
+    title: "怎么用：一套可执行的流程",
+    text: "第一步 看位置：零轴上下决定多空背景\n第二步 看信号：金叉死叉 + 柱子方向\n第三步 找背离：价格新高而指标不新高要警惕\n第四步 配仓位：信号只决定加不加，不决定满仓",
+    points: "位置定方向，信号定节奏，仓位定风险",
+    chart: "",
+  },
+  {
+    title: "三个误区与一句话总结",
+    text: "误区一 见金叉就买，不看零轴\n误区二 震荡市频繁操作\n误区三 把滞后指标当预测工具\n记住：它不是水晶球，只是速度表",
     points: "顺势跟随，逆势收敛仓位",
     chart: "",
   },

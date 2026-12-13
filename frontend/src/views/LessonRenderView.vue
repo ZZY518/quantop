@@ -8,7 +8,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 
-type Scene = { title: string; text: string; chart: string; points?: string };
+type Scene = { title: string; text: string; chart: string; points?: string; tone?: string };
 
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 const renderMode = ref(false);
@@ -325,19 +325,23 @@ function drawScenePage(ctx: CanvasRenderingContext2D, scene: Scene, index: numbe
 
   // 正文
   const hasChart = scene.chart === "macd";
-  const maxTextHeight = hasChart ? 430 : 820;
+  const maxTextHeight = hasChart ? 430 : 900;
   let fontSize = 40;
-  let lineHeight = 70;
+  let lineHeight = hasChart ? 70 : 92;
   // 先设好字号再折行，否则会沿用标题字体导致断行位置错乱
   ctx.font = `500 ${fontSize}px "Microsoft YaHei", Arial, sans-serif`;
   let lines = wrapText(ctx, scene.text, 840);
+  // 纯文字页行数少，行距放大一点，别让下半屏空着
+  const spacingFor = (count: number) =>
+    hasChart ? 70 : count <= 4 ? 96 : count <= 6 ? 84 : 70;
+  lineHeight = spacingFor(lines.length);
   while (lines.length * lineHeight > maxTextHeight && fontSize > 26) {
     fontSize -= 2;
-    lineHeight = Math.round(fontSize * 1.72);
+    lineHeight = spacingFor(lines.length);
     ctx.font = `500 ${fontSize}px "Microsoft YaHei", Arial, sans-serif`;
     lines = wrapText(ctx, scene.text, 840);
   }
-  const textTop = titleBottom + (hasChart ? 82 : 56);
+  const textTop = titleBottom + (hasChart ? 82 : 104);
 
   let cursor = textTop;
   lines.slice(0, 14).forEach((line, lineIndex) => {
@@ -345,12 +349,20 @@ function drawScenePage(ctx: CanvasRenderingContext2D, scene: Scene, index: numbe
     if (appear <= 0.01) return;
     ctx.globalAlpha = alpha * appear;
     if (line.trim()) {
-      ctx.fillStyle = "rgba(232, 195, 122, 0.9)";
-      ctx.beginPath();
-      ctx.arc(88, cursor - 12, 4.5, 0, Math.PI * 2);
-      ctx.fill();
+      if (scene.tone === "pros" || scene.tone === "cons") {
+        const good = scene.tone === "pros";
+        ctx.fillStyle = good ? "rgba(61, 220, 151, 0.9)" : "rgba(255, 107, 94, 0.9)";
+        ctx.font = '800 30px "Microsoft YaHei", Arial, sans-serif';
+        ctx.fillText(good ? "✓" : "✕", 84, cursor);
+        ctx.font = `500 ${fontSize}px "Microsoft YaHei", Arial, sans-serif`;
+      } else {
+        ctx.fillStyle = "rgba(232, 195, 122, 0.9)";
+        ctx.beginPath();
+        ctx.arc(88, cursor - 12, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.fillStyle = C.ink;
-      ctx.fillText(line, 118, cursor);
+      ctx.fillText(line, 122, cursor);
     }
     ctx.globalAlpha = alpha;
     cursor += lineHeight;
