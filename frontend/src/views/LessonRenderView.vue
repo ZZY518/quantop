@@ -8,7 +8,15 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 
-type Scene = { title: string; text: string; chart: string; points?: string; tone?: string; mark?: string };
+type Scene = {
+  title: string;
+  text: string;
+  chart: string;
+  points?: string;
+  tone?: string;
+  mark?: string;
+  indicator?: string;
+};
 
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 const renderMode = ref(false);
@@ -252,6 +260,7 @@ function drawKlinePanel(
   h: number,
   progress: number,
   mark = "",
+  indicator = "macd",
 ): void {
   ctx.fillStyle = C.panel;
   roundRect(ctx, x, y, w, h, 22);
@@ -265,11 +274,10 @@ function drawKlinePanel(
   const innerX = x + padX;
   const innerW = w - padX * 2;
   const priceTop = y + 30;
-  const priceH = h * 0.6;
-  const macdTop = priceTop + priceH + 18;
-  const macdH = h - (priceH + 60) - 40;
+  const priceH = h * 0.58;
+  const subTop = priceTop + priceH + 26;
+  const subH = h - (priceH + 60) - 44;
 
-  // 价格区间
   const highs = bars.map((b) => b.high);
   const lows = bars.map((b) => b.low);
   const maxP = Math.max(...highs);
@@ -278,8 +286,8 @@ function drawKlinePanel(
 
   const step = innerW / bars.length;
   const shown = Math.max(2, Math.floor(bars.length * Math.min(1, progress)));
+  const closes = bars.map((b) => b.close);
 
-  // 网格
   ctx.strokeStyle = "rgba(140,170,210,0.10)";
   ctx.lineWidth = 1;
   for (let i = 0; i <= 3; i += 1) {
@@ -309,8 +317,8 @@ function drawKlinePanel(
   // 均线
   const ma = (period: number) =>
     bars.map((_, index) => {
-      const start = Math.max(0, index - period + 1);
-      const slice = bars.slice(start, index + 1);
+      const startIdx = Math.max(0, index - period + 1);
+      const slice = bars.slice(startIdx, index + 1);
       return slice.reduce((sum, bar) => sum + bar.close, 0) / slice.length;
     });
   const drawMa = (data: number[], color: string, width: number) => {
@@ -328,85 +336,149 @@ function drawKlinePanel(
   drawMa(ma(5), "rgba(219,230,245,0.75)", 2);
   drawMa(ma(20), "rgba(232,195,122,0.85)", 2);
 
-  // MACD 副图
-  const ema = (period: number) => {
+  // 副图数据：支持 MACD / KDJ / RSI / 成交量
+  const ema = (period: number, src: number[]) => {
     const k = 2 / (period + 1);
     const out: number[] = [];
-    bars.forEach((bar, index) => {
-      out.push(index === 0 ? bar.close : bar.close * k + out[index - 1] * (1 - k));
-    });
+    src.forEach((value, index) => out.push(index === 0 ? value : value * k + out[index - 1] * (1 - k)));
     return out;
   };
-  const ema12 = ema(12);
-  const ema26 = ema(26);
-  const dif = bars.map((bar, i) => ema12[i] - ema26[i]);
-  const dea: number[] = [];
-  const k9 = 2 / 10;
-  dif.forEach((value, index) => {
-    dea.push(index === 0 ? value : value * k9 + dea[index - 1] * (1 - k9));
-  });
-  const hist = dif.map((value, i) => (value - dea[i]) * 2);
-  const maxAbs = Math.max(...hist.map((v) => Math.abs(v)), 0.05);
-  const zeroY = macdTop + macdH * 0.52;
 
-  ctx.strokeStyle = "rgba(140,170,210,0.16)";
-  ctx.beginPath();
-  ctx.moveTo(innerX, zeroY);
-  ctx.lineTo(innerX + innerW, zeroY);
-  ctx.stroke();
+  let fast: number[] = [];
+  let slow: number[] = [];
+  let hist: number[] = [];
+  let histMax = 1;
+  let guides: number[] = [];
+  let range: [number, number] = [-1, 1];
 
-  for (let i = 0; i < shown; i += 1) {
-    const barH = (hist[i] / maxAbs) * (macdH * 0.45);
-    ctx.fillStyle = hist[i] >= 0 ? "rgba(255,107,94,0.75)" : "rgba(61,220,151,0.75)";
-    ctx.fillRect(innerX + i * step, zeroY - Math.max(0, barH), Math.max(2, step - 1.5), Math.abs(barH));
+  if (indicator === "kdj") {
+    let prevK = 50;
+    let prevD = 50;
+    fast = [];
+    slow = [];
+    bars.forEach((_, index) => {
+      const startIdx = Math.max(0, index - 8);
+      const window = bars.slice(startIdx, index + 1);
+      const hh = Math.max(...window.map((b) => b.high));
+      const ll = Math.min(...window.map((b) => b.low));
+      const rsv = hh === ll ? 50 : ((bars[index].close - ll) / (hh - ll)) * 100;
+      const k = (2 / 3) * prevK + (1 / 3) * rsv;
+      const d = (2 / 3) * prevD + (1 / 3) * k;
+      fast.push(k);
+      slow.push(d);
+      prevK = k;
+      prevD = d;
+    });
+    guides = [20, 80];
+    range = [0, 100];
+  } else if (indicator === "rsi") {
+    const period = 14;
+    let gain = 0;
+    let loss = 0;
+    fast = [];
+    bars.forEach((bar, index) => {
+      if (index === 0) {
+        fast.push(50);
+        return;
+      }
+      const diff = bar.close - bars[index - 1].close;
+      const up = Math.max(0, diff);
+      const down = Math.max(0, -diff);
+      gain = (gain * (period - 1) + up) / period;
+      loss = (loss * (period - 1) + down) / period;
+      const rs = loss === 0 ? 100 : gain / loss;
+      fast.push(100 - 100 / (1 + rs));
+    });
+    slow = [];
+    guides = [30, 70];
+    range = [0, 100];
+  } else if (indicator === "vol") {
+    hist = bars.map((b) => b.volume);
+    histMax = Math.max(...hist, 0.1);
+    range = [0, histMax];
+  } else {
+    const ema12 = ema(12, closes);
+    const ema26 = ema(26, closes);
+    fast = closes.map((_, i) => ema12[i] - ema26[i]);
+    slow = ema(9, fast);
+    hist = fast.map((value, i) => (value - slow[i]) * 2);
+    histMax = Math.max(...hist.map((v) => Math.abs(v)), 0.05);
+    range = [-histMax, histMax];
   }
 
-  const dScale = (macdH * 0.4) / Math.max(...dif.map((v) => Math.abs(v)), 0.2);
-  const drawMacdLine = (data: number[], color: string) => {
+  const span = range[1] - range[0] || 1;
+  const subY = (value: number) => subTop + subH - ((value - range[0]) / span) * subH;
+
+  // 副图参考线
+  ctx.strokeStyle = "rgba(140,170,210,0.16)";
+  ctx.lineWidth = 1;
+  if (guides.length) {
+    guides.forEach((value) => {
+      ctx.beginPath();
+      ctx.moveTo(innerX, subY(value));
+      ctx.lineTo(innerX + innerW, subY(value));
+      ctx.stroke();
+    });
+  } else if (indicator === "macd") {
+    ctx.beginPath();
+    ctx.moveTo(innerX, subY(0));
+    ctx.lineTo(innerX + innerW, subY(0));
+    ctx.stroke();
+  }
+
+  // 副图柱状（MACD 柱 / 成交量）
+  if (hist.length) {
+    for (let i = 0; i < shown; i += 1) {
+      const zero = indicator === "vol" ? range[0] : 0;
+      const top = hist[i] >= 0 ? subY(hist[i]) : subY(zero);
+      const height = Math.abs(subY(hist[i]) - subY(zero));
+      const up = indicator === "vol" ? bars[i].close >= bars[i].open : hist[i] >= 0;
+      ctx.fillStyle = up ? "rgba(255,107,94,0.7)" : "rgba(61,220,151,0.7)";
+      ctx.fillRect(innerX + i * step, top, Math.max(2, step - 1.5), Math.max(1.5, height));
+    }
+  }
+
+  const drawSubLine = (data: number[], color: string, width = 2) => {
+    if (!data.length) return;
     ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = width;
     ctx.beginPath();
     for (let i = 0; i < shown; i += 1) {
       const px = innerX + i * step + step / 2;
-      const py = zeroY - data[i] * dScale;
+      const py = subY(data[i]);
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     }
     ctx.stroke();
   };
-  drawMacdLine(dif, "#dbe6f5");
-  drawMacdLine(dea, C.gold);
+  drawSubLine(fast, "#dbe6f5");
+  drawSubLine(slow, C.gold);
 
-  // 金叉死叉连线：K 线处也标一个点，方便对照
-  for (let i = 1; i < shown; i += 1) {
-    const crossed = (dif[i - 1] - dea[i - 1]) * (dif[i] - dea[i]) < 0;
-    if (!crossed) continue;
-    const golden = dif[i] > dea[i];
-    const cx = innerX + i * step + step / 2;
-    ctx.fillStyle = golden ? C.up : C.down;
-    ctx.beginPath();
-    ctx.arc(cx, zeroY - dif[i] * dScale, 5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 0.85;
-    ctx.beginPath();
-    ctx.arc(cx, scaleY(bars[i].close), 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
+  // 交叉点
+  const hasTwoLines = fast.length > 1 && slow.length > 1;
+  if (hasTwoLines) {
+    for (let i = 1; i < shown; i += 1) {
+      const crossed = (fast[i - 1] - slow[i - 1]) * (fast[i] - slow[i]) < 0;
+      if (!crossed) continue;
+      ctx.fillStyle = fast[i] > slow[i] ? C.up : C.down;
+      ctx.beginPath();
+      ctx.arc(innerX + i * step + step / 2, subY(fast[i]), 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
-  // 标注：金叉 / 死叉 / 背离
+  // 标注
   const markIndex = (() => {
-    if (mark === "golden" || mark === "death") {
+    if ((mark === "golden" || mark === "death") && hasTwoLines) {
       for (let i = 8; i < shown; i += 1) {
-        const crossed = (dif[i - 1] - dea[i - 1]) * (dif[i] - dea[i]) < 0;
+        const crossed = (fast[i - 1] - slow[i - 1]) * (fast[i] - slow[i]) < 0;
         if (!crossed) continue;
-        const golden = dif[i] > dea[i];
+        const golden = fast[i] > slow[i];
         if ((mark === "golden" && golden) || (mark === "death" && !golden)) return i;
       }
       return -1;
     }
     if (mark === "divergence") {
-      // 找最后两个价格高点
       const peaks: number[] = [];
       for (let i = 6; i < shown - 3; i += 1) {
         if (bars[i].close > bars[i - 3].close && bars[i].close > bars[i + 2].close) peaks.push(i);
@@ -428,7 +500,6 @@ function drawKlinePanel(
     ctx.arc(cx, cy, 13, 0, Math.PI * 2);
     ctx.stroke();
 
-    // 箭头：始终指向 K 线
     const labelBelow = mark === "golden";
     const tailY = labelBelow ? cy + 52 : cy - 52;
     const headY = labelBelow ? cy + 17 : cy - 17;
@@ -444,7 +515,6 @@ function drawKlinePanel(
     ctx.fillStyle = color;
     ctx.fill();
 
-    // 标签
     ctx.font = '800 26px "Microsoft YaHei", Arial, sans-serif';
     const labelWidth = ctx.measureText(label).width + 26;
     const labelX = Math.min(innerX + innerW - labelWidth, Math.max(innerX, cx - labelWidth / 2));
@@ -458,15 +528,12 @@ function drawKlinePanel(
     ctx.fillStyle = color;
     ctx.fillText(label, labelX + 13, labelY + 27);
 
-    // 背离时再补一条对比线
     if (mark === "divergence") {
-      const prev = (() => {
-        const peaks: number[] = [];
-        for (let i = 6; i < shown - 3; i += 1) {
-          if (bars[i].close > bars[i - 3].close && bars[i].close > bars[i + 2].close) peaks.push(i);
-        }
-        return peaks.length >= 2 ? peaks[peaks.length - 1] : -1;
-      })();
+      const peaks: number[] = [];
+      for (let i = 6; i < shown - 3; i += 1) {
+        if (bars[i].close > bars[i - 3].close && bars[i].close > bars[i + 2].close) peaks.push(i);
+      }
+      const prev = peaks.length >= 2 ? peaks[peaks.length - 1] : -1;
       if (prev >= 0) {
         const px = innerX + prev * step + step / 2;
         const py = scaleY(bars[prev].close);
@@ -485,7 +552,7 @@ function drawKlinePanel(
     }
   }
 
-  // 价格刻度
+  // 刻度与图例
   ctx.font = '500 18px "Microsoft YaHei", Arial, sans-serif';
   ctx.fillStyle = "rgba(143,162,187,0.75)";
   ctx.textAlign = "right";
@@ -493,25 +560,19 @@ function drawKlinePanel(
   ctx.fillText(minP.toFixed(1), x + w - 12, priceTop + priceH + 4);
   ctx.textAlign = "left";
 
-  // 标注处补上三个具体数值，讲的时候有据可依
-  if (markIndex >= 0) {
-    const diffVal = dif[markIndex];
-    const deaVal = dea[markIndex];
-    const histVal = hist[markIndex];
-    ctx.font = '600 20px "Microsoft YaHei", Arial, sans-serif';
-    ctx.fillStyle = "rgba(219,230,245,0.9)";
-    const text = `DIF ${diffVal.toFixed(2)}   DEA ${deaVal.toFixed(2)}   柱 ${histVal.toFixed(2)}`;
-    ctx.fillText(text, innerX + 4, macdTop - 10);
-  }
-
-  // 图例
+  const legend: Record<string, string> = {
+    macd: "MACD 副图：白线 DIF / 金线 DEA / 柱子",
+    kdj: "KDJ 副图：白线 K / 金线 D / 20-80 区间",
+    rsi: "RSI 副图：70 以上超买，30 以下超卖",
+    vol: "成交量副图：柱子越高，当天越活跃",
+  };
   ctx.font = '500 20px "Microsoft YaHei", Arial, sans-serif';
   ctx.fillStyle = "rgba(219,230,245,0.8)";
   ctx.fillText("MA5", innerX, y + h - 22);
   ctx.fillStyle = C.gold;
   ctx.fillText("MA20", innerX + 62, y + h - 22);
   ctx.fillStyle = C.sub;
-  ctx.fillText("下方为 MACD 副图", innerX + 150, y + h - 22);
+  ctx.fillText(legend[indicator] || "", innerX + 150, y + h - 22);
   ctx.textAlign = "right";
   ctx.fillText("示意", innerX + innerW, y + h - 22);
   ctx.textAlign = "left";
@@ -544,16 +605,6 @@ function footer(ctx: CanvasRenderingContext2D): void {
   ctx.textAlign = "right";
   ctx.fillText("教学演示 · 不构成投资建议", 1004, 1802);
   ctx.textAlign = "left";
-
-  // 底部段落进度点
-  const dotY = 1742;
-  const dotStart = 516 - (scenes.length - 1) * 9;
-  scenes.forEach((_, index) => {
-    ctx.beginPath();
-    ctx.fillStyle = index <= currentScene ? C.gold : "rgba(255,255,255,0.18)";
-    ctx.arc(dotStart + index * 18, dotY, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-  });
 }
 
 function drawCover(ctx: CanvasRenderingContext2D, local: number): void {
@@ -770,7 +821,16 @@ function drawScenePage(ctx: CanvasRenderingContext2D, scene: Scene, index: numbe
       const chartY = Math.min(1120, Math.max(cursor + 50, 720));
       ctx.globalAlpha = alpha * easeOut(chartProgress * 3);
       if (scene.chart === "kline")
-        drawKlinePanel(ctx, 76, chartY, 928, 640, chartProgress, scene.mark || "");
+        drawKlinePanel(
+          ctx,
+          76,
+          chartY,
+          928,
+          640,
+          chartProgress,
+          scene.mark || "",
+          scene.indicator || "macd",
+        );
       else drawMacd(ctx, 76, chartY, 928, 470, chartProgress);
       ctx.globalAlpha = alpha;
     }
