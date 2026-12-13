@@ -35,10 +35,10 @@
 
       <template v-else>
         <p class="muted hint">
-          每行一个代码（支持 <code>600410</code> / <code>600410.SH</code> / <code>000158.SZ</code>），最多 20 个。
-          名称和涨幅会自动补齐，也可以写成 <code>600410,华胜天成,10.0</code> 指定涨幅。
+          每行一个：<code>600410</code>、<code>600410.SH</code>、或者直接写中文名 <code>华胜天成</code>（支持
+          <code>茅台</code> 这种部分匹配），最多 20 个。名称和涨幅会自动补齐。
         </p>
-        <textarea v-model="manualInput" class="manual-input" rows="6" placeholder="600410.SH&#10;000158.SZ&#10;600519.SH"></textarea>
+        <textarea v-model="manualInput" class="manual-input" rows="6" placeholder="华胜天成&#10;常山北明&#10;600519"></textarea>
         <div class="actions">
           <button class="secondary" @click="resolveManual" :disabled="resolving">
             {{ resolving ? "解析中" : "解析代码" }}
@@ -118,7 +118,6 @@
         </button>
       </div>
       <p class="muted" v-if="message">{{ message }}</p>
-      <p class="error" v-if="error">{{ error }}</p>
     </section>
   </div>
 </template>
@@ -195,9 +194,13 @@ async function resolveManual() {
   resolving.value = true;
   error.value = "";
   try {
-    const result = await apiPost<{ items: RankItem[] }>("/market/resolve-symbols", { symbols });
+    const result = await apiPost<{ items: RankItem[]; unmatched: string[] }>("/market/resolve-symbols", { symbols });
     items.value = result.items ?? [];
-    if (items.value.length === 0) error.value = "这些代码没查到行情";
+    if (result.unmatched?.length) {
+      error.value = `没找到：${result.unmatched.join("、")}`;
+    } else if (items.value.length === 0) {
+      error.value = "这些代码没查到行情";
+    }
   } catch (err) {
     error.value = err instanceof Error ? err.message : "解析失败";
   } finally {

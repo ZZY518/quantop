@@ -144,27 +144,57 @@ def list_new_highs(
     }
 
 
-def resolve_rank_items(db: Session, raw_items: list) -> list[dict]:
-    """把用户手工输入的代码补全成榜单行：名称从 asset，涨幅优先实时行情、其次日线。"""
+def _symbol_from_token(db: Session, token: str) -> str | None:
+    """把输入的一行解析成代码：支持 600410 / 600410.SH / 中文名称（含部分匹配）。"""
+    text = (token or "").strip()
+    if not text:
+        return None
+
+    # 已经是代码
+    plain = text.upper().replace("SH", "").replace("SZ", "").replace("BJ", "").replace(".", "").strip()
+    if plain.isdigit() and len(plain) == 6:
+        exchange = text.upper().split(".")[-1] if "." in text else ("SH" if plain[0] in "69" else "BJ" if plain[0] in "48" else "SZ")
+        return f"{plain}.{exchange}"
+
+    # 中文名称：先精确，再唯一包含匹配，最后取前缀最像的
+    rows = db.execute(select(Asset.symbol, Asset.name).where(Asset.name == text)).all()
+    if not rows:
+        rows = db.execute(select(Asset.symbol, Asset.name).where(Asset.name.like(f"%{text}%"))).all()
+    if not rows:
+        return None
+    if len(rows) > 1:
+        rows.sort(key=lambda row: (0 if row[1].startswith(text) else 1, len(row[1] or "")))
+    return rows[0][0]
+
+
+def resolve_rank_items(db: Session, raw_items: list) -> tuple[list[dict], list[str]]:
+    """把用户手工输入的代码/名称补全成榜单行，返回 (items, 未识别的输入)。"""
     from app.data_sources.sina_cn_quote_client import SinaCnQuoteClient
 
     symbols: list[str] = []
     provided: dict[str, dict] = {}
+    unmatched: list[str] = []
     for item in raw_items:
         if isinstance(item, str):
-            symbol = item.strip().upper()
-            provided[symbol] = {}
+            token = item.strip()
+            symbol = _symbol_from_token(db, token)
+            if symbol is None:
+                unmatched.append(token)
+                continue
+            provided.setdefault(symbol, {})
         elif isinstance(item, dict):
-            symbol = str(item.get("symbol") or "").strip().upper()
-            if symbol:
-                provided[symbol] = item
+            raw = str(item.get("symbol") or "").strip()
+            if not raw:
+                continue
+            symbol = _symbol_from_token(db, raw) or raw.upper()
+            provided[symbol] = item
         else:
             continue
         if symbol and symbol not in symbols:
             symbols.append(symbol)
 
     if not symbols:
-        return []
+        return [], unmatched
 
     names = dict(db.execute(select(Asset.symbol, Asset.name).where(Asset.symbol.in_(symbols))).all())
     try:
@@ -196,7 +226,7 @@ def resolve_rank_items(db: Session, raw_items: list) -> list[dict]:
                 "close": round(float(quote["price"]), 2) if quote.get("price") else provided[symbol].get("close"),
             }
         )
-    return result
+    return result, unmatched
 
 
 def resolve_buy_date(db: Session, symbol: str, trading_days_back: int = 60) -> date | None:

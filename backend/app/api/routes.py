@@ -828,7 +828,8 @@ def resolve_symbols(payload: dict, db: Session = Depends(get_db)):
     symbols = payload.get("symbols") or []
     if not isinstance(symbols, list) or not symbols:
         raise HTTPException(status_code=400, detail="symbols is required")
-    return {"items": resolve_rank_items(db, symbols[:20])}
+    items, unmatched = resolve_rank_items(db, symbols[:20])
+    return {"items": items, "unmatched": unmatched}
 
 
 @router.post("/video/rank-job")
@@ -839,7 +840,8 @@ def create_rank_video_job(payload: dict, db: Session = Depends(get_db)):
     sort = str(payload.get("sort") or "pct")
     manual = payload.get("items")
     if isinstance(manual, list) and manual:
-        items = resolve_rank_items(db, manual)[:20]
+        items, unmatched = resolve_rank_items(db, manual)
+        items = items[:20]
         as_of = None
         if not items:
             raise HTTPException(status_code=400, detail="输入的代码都没查到行情")
