@@ -1,7 +1,10 @@
 from datetime import date, datetime, timezone
+import base64
 import io
+import re
 import json
 import zipfile
+from uuid import uuid4
 import shutil
 from pathlib import Path
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
@@ -1106,6 +1109,8 @@ def create_lesson_video_job(payload: dict, db: Session = Depends(get_db)):
                 "tone": str(scene.get("tone") or ""),
                 "mark": str(scene.get("mark") or ""),
                 "indicator": str(scene.get("indicator") or "macd"),
+                "image": str(scene.get("image") or ""),
+                "imageEffect": str(scene.get("imageEffect") or "zoom"),
                 "chart": str(scene.get("chart") or ""),
             }
         )
@@ -1148,6 +1153,41 @@ def get_lesson_script(job_id: int, db: Session = Depends(get_db)):
         "scenes": payload.get("scenes") or [],
         "video_seconds": int(payload.get("video_seconds") or 30),
     }
+
+
+IMAGE_ROOT = Path(__file__).resolve().parents[3] / "data" / "images"
+IMAGE_SUFFIX = {"png": "png", "jpeg": "jpg", "jpg": "jpg", "webp": "webp"}
+
+
+@router.post("/video/upload-image")
+def upload_lesson_image(payload: dict):
+    """教学视频配图：前端把文件读成 dataURL 传上来，存到 data/images。"""
+    data_url = str(payload.get("data_url") or "")
+    match = re.match(r"^data:image/(png|jpeg|jpg|webp);base64,(.+)$", data_url, re.S)
+    if not match:
+        raise HTTPException(status_code=400, detail="only png/jpeg/webp dataURL is supported")
+    try:
+        raw = base64.b64decode(match.group(2))
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail="invalid base64 payload") from exc
+    if len(raw) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="图片不要超过 8MB")
+
+    IMAGE_ROOT.mkdir(parents=True, exist_ok=True)
+    suffix = IMAGE_SUFFIX.get(match.group(1), "png")
+    name = f"{uuid4().hex}.{suffix}"
+    (IMAGE_ROOT / name).write_bytes(raw)
+    return {"path": f"/api/video/images/{name}", "name": name, "size": len(raw)}
+
+
+@router.get("/video/images/{name}")
+def get_lesson_image(name: str):
+    if not re.fullmatch(r"[0-9a-f]{32}\.(png|jpg|webp)", name):
+        raise HTTPException(status_code=400, detail="bad image name")
+    path = IMAGE_ROOT / name
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="image not found")
+    return FileResponse(path)
 
 
 @router.get("/video/music")

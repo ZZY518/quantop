@@ -16,7 +16,31 @@ type Scene = {
   tone?: string;
   mark?: string;
   indicator?: string;
+  image?: string;
+  imageEffect?: string;
 };
+
+const imageCache = new Map<string, HTMLImageElement>();
+
+async function preloadImages(list: Scene[]): Promise<void> {
+  const urls = list.map((scene) => scene.image).filter((url): url is string => Boolean(url));
+  await Promise.all(
+    urls.map(
+      (url) =>
+        new Promise<void>((resolve) => {
+          if (imageCache.has(url)) return resolve();
+          const img = new Image();
+          img.crossOrigin = "anonymous";
+          img.onload = () => {
+            imageCache.set(url, img);
+            resolve();
+          };
+          img.onerror = () => resolve();
+          img.src = url;
+        }),
+    ),
+  );
+}
 
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 const renderMode = ref(false);
@@ -813,8 +837,46 @@ function drawScenePage(ctx: CanvasRenderingContext2D, scene: Scene, index: numbe
     }
   }
 
+  // 上传的示意图（AI 生成图）：放大 / 推移 / 淡入
+  if (scene.image) {
+    const img = imageCache.get(scene.image);
+    const appear = easeOut((local - 0.05) / 0.22);
+    if (img && appear > 0.01) {
+      const boxX = 76;
+      const boxW = 928;
+      const boxH = 620;
+      const boxY = Math.min(1120, Math.max(cursor + 40, 700));
+      const effect = scene.imageEffect || "zoom";
+      const scale = effect === "zoom" ? 1 + 0.14 * local : 1;
+      const ratio = Math.min(boxW / img.width, boxH / img.height) * scale;
+      const drawW = img.width * ratio;
+      const drawH = img.height * ratio;
+      const offsetX =
+        effect === "pan" ? (boxW - drawW) * (0.5 - 0.35 * Math.min(1, local * 1.4)) : (boxW - drawW) / 2;
+      const drawY = (boxH - drawH) / 2;
+
+      ctx.save();
+      ctx.globalAlpha = alpha * appear;
+      ctx.beginPath();
+      roundRect(ctx, boxX, boxY, boxW, boxH, 22);
+      ctx.clip();
+      ctx.fillStyle = "rgba(10, 16, 26, 0.9)";
+      ctx.fillRect(boxX, boxY, boxW, boxH);
+      ctx.drawImage(img, boxX + offsetX, boxY + drawY, drawW, drawH);
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = alpha * appear;
+      ctx.strokeStyle = C.line;
+      ctx.lineWidth = 1.5;
+      roundRect(ctx, boxX, boxY, boxW, boxH, 22);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   // 示意图
-  if (hasChart) {
+  if (hasChart && !scene.image) {
     const chartProgress = Math.min(1, Math.max(0, (local - 0.14) / 0.4));
     if (chartProgress > 0) {
       // 给上方的要点条留出空间，标注箭头才不会压到它
@@ -952,6 +1014,7 @@ async function loadScript(jobId: string): Promise<void> {
     subtitle = data.subtitle || "";
     scenes = Array.isArray(data.scenes) ? data.scenes : [];
     seconds = Number(data.video_seconds) || 60;
+    await preloadImages(scenes);
     if (scenes.length === 0) loadError = "讲稿没有内容";
   } catch (err) {
     loadError = err instanceof Error ? err.message : "加载失败";

@@ -51,6 +51,12 @@
               <option value="rsi">副图 RSI</option>
               <option value="vol">副图 成交量</option>
             </select>
+            <select v-if="scene.image" v-model="scene.imageEffect" class="scene-chart-select">
+              <option value="zoom">缓慢放大</option>
+              <option value="pan">横向推移</option>
+              <option value="none">静态</option>
+            </select>
+            <button v-if="scene.image" class="ghost" type="button" @click="clearImage(index)">删图</button>
             <select v-if="scene.chart === 'kline'" v-model="scene.mark" class="scene-chart-select">
               <option value="">无标注</option>
               <option value="golden">标注金叉</option>
@@ -65,6 +71,14 @@
           </div>
           <textarea v-model="scene.text" rows="4" placeholder="这一屏要讲的内容，建议 2～4 句，每句一行"></textarea>
           <input v-model.trim="scene.points" class="scene-points" maxlength="60" placeholder="本段要点（会单独高亮显示，可留空）" />
+          <div class="scene-image-row">
+            <label class="upload-btn">
+              上传示意图
+              <input type="file" accept="image/png,image/jpeg,image/webp" hidden @change="uploadImage($event, index)" />
+            </label>
+            <span v-if="scene.image" class="muted tiny">已配图 · {{ scene.imageEffect === "pan" ? "横向推移" : scene.imageEffect === "none" ? "静态" : "缓慢放大" }}</span>
+            <span v-else class="muted tiny">可用 AI 生成一张示意图传上来，会自动做入场动画</span>
+          </div>
         </div>
       </div>
 
@@ -93,6 +107,8 @@ type Scene = {
   tone?: string;
   mark?: string;
   indicator?: string;
+  image?: string;
+  imageEffect?: string;
 };
 
 const title = ref("3 分钟搞懂 MACD");
@@ -266,6 +282,39 @@ function loadTemplate() {
   message.value = "已载入 MACD 模板";
 }
 
+async function uploadImage(event: Event, index: number) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  if (file.size > 8 * 1024 * 1024) {
+    error.value = "图片不要超过 8MB";
+    return;
+  }
+  try {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error("读取图片失败"));
+      reader.readAsDataURL(file);
+    });
+    const result = await apiPost<{ path: string }>("/video/upload-image", { data_url: dataUrl });
+    const scene = scenes.value[index];
+    scene.image = result.path;
+    scene.imageEffect = scene.imageEffect || "zoom";
+    message.value = "配图已上传";
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : "上传失败";
+  } finally {
+    input.value = "";
+  }
+}
+
+function clearImage(index: number) {
+  const scene = scenes.value[index];
+  scene.image = "";
+  scene.imageEffect = "";
+}
+
 function addScene() {
   scenes.value.push({ title: "", text: "", chart: "", points: "" });
 }
@@ -402,6 +451,32 @@ onMounted(() => {
 .ghost:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+.scene-image-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.upload-btn {
+  display: inline-block;
+  padding: 6px 12px;
+  border: 1px dashed #c7d0dc;
+  border-radius: 8px;
+  color: #475467;
+  font-size: 13px;
+  cursor: pointer;
+  background: #f9fbfd;
+}
+
+.upload-btn:hover {
+  border-color: #98a2b3;
+}
+
+.tiny {
+  font-size: 12px;
 }
 
 .scene-card textarea {
