@@ -50,12 +50,36 @@ def list_institution_flows(days: int = 7, top: int = 5, refresh: bool = False) -
                 "机构买入总额": "sum",
                 "机构卖出总额": "sum",
                 "机构买入净额": "sum",
+                "机构净买额占总成交额比": "first",
                 "上榜原因": "first",
             }
         )
     )
     grouped["机构买入净额"] = pd.to_numeric(grouped["机构买入净额"], errors="coerce").fillna(0.0)
     grouped["涨跌幅"] = pd.to_numeric(grouped["涨跌幅"], errors="coerce")
+    grouped["机构净买额占总成交额比"] = pd.to_numeric(
+        grouped["机构净买额占总成交额比"], errors="coerce"
+    )
+
+    # 连续上榜天数：从最新交易日往前数，直到某天没上榜
+    dates = sorted(frame["上榜日期"].dropna().unique())
+    streak_map: dict[str, int] = {}
+    for code, _ in grouped.iterrows():
+        pass
+    by_date: dict[object, set[str]] = {}
+    for trade_date, code in zip(frame["上榜日期"], frame["代码"]):
+        if trade_date is None:
+            continue
+        by_date.setdefault(trade_date, set()).add(str(code).zfill(6))
+    for code in grouped["代码"]:
+        symbol_code = str(code).zfill(6)
+        streak = 0
+        for trade_date in reversed(dates):
+            if symbol_code in by_date.get(trade_date, set()):
+                streak += 1
+            else:
+                break
+        streak_map[symbol_code] = streak
 
     def to_item(row) -> dict:
         return {
@@ -67,6 +91,10 @@ def list_institution_flows(days: int = 7, top: int = 5, refresh: bool = False) -
             "buy": float(row["机构买入总额"]),
             "sell": float(row["机构卖出总额"]),
             "reason": str(row["上榜原因"] or ""),
+            "ratio": round(float(row["机构净买额占总成交额比"]), 2)
+            if pd.notna(row["机构净买额占总成交额比"])
+            else None,
+            "streak": streak_map.get(str(row["代码"]).zfill(6), 1),
         }
 
     buys = grouped[grouped["机构买入净额"] > 0].sort_values("机构买入净额", ascending=False).head(top)
@@ -83,10 +111,11 @@ def list_institution_flows(days: int = 7, top: int = 5, refresh: bool = False) -
 
 
 def pack_items(items: list[dict]) -> str:
-    """压成 URL 参数：代码|名称|净额(亿)|涨幅|概念"""
+    """压成 URL 参数：代码|名称|净额(亿)|涨幅|概念|占成交比|连续上榜"""
     return ";".join(
         f"{item['symbol']}|{item['name']}|{item['net'] / 1e8:.2f}|"
-        f"{item['pct'] if item['pct'] is not None else 0}|{item.get('concept') or ''}"
+        f"{item['pct'] if item['pct'] is not None else 0}|{item.get('concept') or ''}|"
+        f"{item.get('ratio') if item.get('ratio') is not None else ''}|{item.get('streak') or ''}"
         for item in items
     )
 

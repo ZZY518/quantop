@@ -63,6 +63,7 @@
             <span>版式</span>
             <select v-model="form.payload_json.style">
               <option value="dark">深色高级</option>
+              <option value="focus">抖音强化</option>
               <option value="light">浅色简洁</option>
             </select>
           </label>

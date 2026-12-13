@@ -8,7 +8,15 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 
-type Item = { symbol: string; name: string; net: number; pct: number; concept: string };
+type Item = {
+  symbol: string;
+  name: string;
+  net: number;
+  pct: number;
+  concept: string;
+  ratio: number | null;
+  streak: number | null;
+};
 
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 const renderMode = ref(false);
@@ -42,14 +50,15 @@ let buyItems: Item[] = [];
 let sellItems: Item[] = [];
 let asOf = "";
 let seconds = 20;
-let styleMode: "dark" | "light" = "dark";
+let styleMode: "dark" | "light" | "focus" = "dark";
 
 function parseQuery(): void {
   const params = new URLSearchParams(window.location.search);
   renderMode.value = params.get("render") === "1";
   asOf = params.get("as_of") || "";
   seconds = Math.max(6, Math.min(90, Number(params.get("video_seconds") || 20)));
-  styleMode = params.get("style") === "light" ? "light" : "dark";
+  const styleParam = params.get("style") || "dark";
+  styleMode = styleParam === "light" ? "light" : styleParam === "focus" ? "focus" : "dark";
 
   const parse = (raw: string): Item[] =>
     raw
@@ -62,6 +71,8 @@ function parseQuery(): void {
         net: Number(parts[2]) || 0,
         pct: Number(parts[3] ?? 0) || 0,
         concept: parts[4] ? decodeURIComponent(parts[4]) : "",
+        ratio: parts[5] ? Number(parts[5]) : null,
+        streak: parts[6] ? Number(parts[6]) : null,
       }));
 
   buyItems = parse(params.get("buy") || "");
@@ -385,11 +396,191 @@ function drawDark(progress: number): void {
   }
 }
 
+
+/** 抖音强化版：开头一个钩子，正文带「占成交比 / 连续上榜」，结尾给结论 */
+function drawFocus(progress: number): void {
+  const canvas = canvasEl.value;
+  const ctx = canvas?.getContext("2d");
+  if (!canvas || !ctx) return;
+
+  const bg = ctx.createLinearGradient(0, 0, 0, 1920);
+  bg.addColorStop(0, "#101827");
+  bg.addColorStop(1, "#05080e");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 1080, 1920);
+
+  const glow = ctx.createRadialGradient(540, 420, 40, 540, 420, 720);
+  glow.addColorStop(0, "rgba(232, 195, 122, 0.14)");
+  glow.addColorStop(1, "rgba(232, 195, 122, 0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 1080, 1200);
+
+  const buySum = buyItems.reduce((sum, item) => sum + item.net, 0);
+  const sellSum = sellItems.reduce((sum, item) => sum + item.net, 0);
+  const topBuy = buyItems[0];
+
+  // 开场钩子：0 ~ 14%
+  const hookIn = easeOut(progress / 0.05);
+  const hookOut = 1 - easeOut((progress - 0.11) / 0.04);
+  const hookAlpha = Math.max(0, Math.min(hookIn, hookOut));
+  if (hookAlpha > 0.01) {
+    ctx.save();
+    ctx.globalAlpha = hookAlpha;
+    ctx.textAlign = "center";
+    ctx.fillStyle = DARK.gold;
+    ctx.font = '700 34px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText("机 构 今 日 净 买 入", 540, 620);
+
+    ctx.fillStyle = DARK.buy;
+    ctx.font = '800 150px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText(`${buySum.toFixed(2)}亿`, 540, 790);
+
+    if (topBuy) {
+      ctx.fillStyle = DARK.ink;
+      ctx.font = '700 40px "Microsoft YaHei", Arial, sans-serif';
+      ctx.fillText(`最大单只 ${topBuy.name} +${topBuy.net.toFixed(2)}亿`, 540, 880);
+    }
+    ctx.fillStyle = DARK.sub;
+    ctx.font = '500 28px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText(`同时净卖出 ${Math.abs(sellSum).toFixed(2)}亿${asOf ? ` · ${asOf}` : ""}`, 540, 936);
+    ctx.textAlign = "left";
+    ctx.restore();
+  }
+
+  // 正文：14% 之后展开
+  const bodyP = Math.min(1, Math.max(0, (progress - 0.12) / 0.72));
+  const bodyAlpha = easeOut((progress - 0.12) / 0.05);
+  const bodyTop = 210;
+  const bodyBottom = 1660;
+  const sectionHeaderH = 64;
+  const gap = 30;
+  const rowsTotal = Math.max(1, buyItems.length + sellItems.length);
+  const rowHeight = Math.max(88, Math.min(136, (bodyBottom - bodyTop - sectionHeaderH * 2 - gap) / rowsTotal));
+  const cardX = 64;
+  const cardWidth = 952;
+  const maxNet = Math.max(0.01, ...buyItems.map((i) => Math.abs(i.net)), ...sellItems.map((i) => Math.abs(i.net)));
+  const totalRows = buyItems.length + sellItems.length;
+
+  let cursor = bodyTop;
+  let order = 0;
+
+  const section = (items: Item[], title: string, accent: string) => {
+    if (bodyAlpha <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha = bodyAlpha;
+    ctx.fillStyle = accent;
+    ctx.font = '800 36px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText(title, cardX + 2, cursor + 42);
+    ctx.fillStyle = DARK.sub;
+    ctx.font = '600 24px "Microsoft YaHei", Arial, sans-serif';
+    ctx.textAlign = "right";
+    ctx.fillText(`${items.length} 只`, cardX + cardWidth, cursor + 40);
+    ctx.textAlign = "left";
+    ctx.fillStyle = DARK.line;
+    ctx.fillRect(cardX, cursor + 54, cardWidth, 1.5);
+    ctx.restore();
+    cursor += sectionHeaderH;
+
+    items.forEach((item, index) => {
+      const threshold = (order / Math.max(1, totalRows)) * 0.68;
+      order += 1;
+      const appear = easeOut((bodyP - threshold) / 0.07) * bodyAlpha;
+      if (appear <= 0.01) {
+        cursor += rowHeight;
+        return;
+      }
+      const rowTop = cursor;
+      const centerY = rowTop + rowHeight / 2;
+
+      ctx.save();
+      ctx.globalAlpha = appear;
+      ctx.translate((1 - appear) * 40, 0);
+
+      ctx.fillStyle = "rgba(22, 34, 52, 0.82)";
+      roundRect(ctx, cardX, rowTop, cardWidth, rowHeight - 14, 20);
+      ctx.fill();
+      ctx.strokeStyle = DARK.line;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      const strength = Math.min(1, Math.abs(item.net) / maxNet);
+      ctx.fillStyle = accent;
+      roundRect(ctx, cardX + 2, rowTop + 12, 6, (rowHeight - 14) * strength * 0.85, 3);
+      ctx.fill();
+
+      ctx.fillStyle = accent;
+      ctx.font = '800 28px "Microsoft YaHei", Arial, sans-serif';
+      ctx.fillText(String(index + 1).padStart(2, "0"), cardX + 28, centerY + 8);
+
+      ctx.fillStyle = DARK.ink;
+      ctx.font = '800 40px "Microsoft YaHei", Arial, sans-serif';
+      ctx.fillText(item.name, cardX + 92, centerY - 6);
+
+      // 概念标签
+      if (item.concept) {
+        const nameWidth = ctx.measureText(item.name).width;
+        const chipX = cardX + 92 + nameWidth + 12;
+        ctx.font = '600 21px "Microsoft YaHei", Arial, sans-serif';
+        const chipWidth = ctx.measureText(item.concept).width + 20;
+        if (chipX + chipWidth < cardX + cardWidth - 300) {
+          ctx.fillStyle = "rgba(232, 195, 122, 0.14)";
+          roundRect(ctx, chipX, centerY - 32, chipWidth, 28, 14);
+          ctx.fill();
+          ctx.fillStyle = DARK.gold;
+          ctx.fillText(item.concept, chipX + 10, centerY - 12);
+        }
+      }
+
+      // 占成交比 / 连续上榜
+      const metaParts: string[] = [];
+      if (item.ratio !== null) metaParts.push(`占成交 ${Math.abs(item.ratio).toFixed(1)}%`);
+      if (item.streak && item.streak > 1) metaParts.push(`连续 ${item.streak} 天上榜`);
+      if (metaParts.length) {
+        ctx.fillStyle = DARK.sub;
+        ctx.font = '500 23px "Microsoft YaHei", Arial, sans-serif';
+        ctx.fillText(metaParts.join(" · "), cardX + 92, centerY + 28);
+      }
+
+      ctx.fillStyle = accent;
+      ctx.font = '800 42px "Microsoft YaHei", Arial, sans-serif';
+      ctx.textAlign = "right";
+      ctx.fillText(`${item.net > 0 ? "+" : ""}${item.net.toFixed(2)}亿`, cardX + cardWidth - 34, centerY - 2);
+      ctx.fillStyle = item.pct >= 0 ? DARK.up : DARK.down;
+      ctx.font = '700 24px "Microsoft YaHei", Arial, sans-serif';
+      ctx.fillText(`收盘 ${item.pct >= 0 ? "+" : ""}${item.pct.toFixed(2)}%`, cardX + cardWidth - 34, centerY + 28);
+      ctx.textAlign = "left";
+
+      ctx.restore();
+      cursor += rowHeight;
+    });
+  };
+
+  section(buyItems, "机构净买入", DARK.buy);
+  cursor += gap;
+  section(sellItems, "机构净卖出", DARK.sell);
+
+  // 结论
+  if (progress > 0.84) {
+    ctx.globalAlpha = easeOut((progress - 0.84) / 0.06);
+    ctx.textAlign = "center";
+    ctx.fillStyle = DARK.gold;
+    ctx.font = '700 34px "Microsoft YaHei", Arial, sans-serif';
+    const verdict = buySum + sellSum >= 0 ? "机构合计净流入" : "机构合计净流出";
+    ctx.fillText(`${verdict} ${Math.abs(buySum + sellSum).toFixed(2)} 亿`, 540, 1760);
+    ctx.fillStyle = DARK.sub;
+    ctx.font = '500 22px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText("龙虎榜机构专用席位 · 历史数据不构成投资建议", 540, 1812);
+    ctx.textAlign = "left";
+    ctx.globalAlpha = 1;
+  }
+}
+
 function setupRenderer(): void {
   const canvas = canvasEl.value;
   if (!canvas) return;
   const paint = (progress: number) => {
     if (styleMode === "light") drawLight(progress);
+    else if (styleMode === "focus") drawFocus(progress);
     else drawDark(progress);
   };
   paint(0);
