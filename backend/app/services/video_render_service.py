@@ -107,73 +107,71 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
     kind = str(payload.get("kind") or "stock")
     symbol = str(payload.get("symbol") or "").strip()
     buy_date = str(payload.get("buy_date") or "").strip()
-    video_seconds = max(5, min(120, int(payload.get("video_seconds") or 30)))
+    video_seconds = max(5, min(180, int(payload.get("video_seconds") or 30)))
     quality = str(payload.get("quality") or "1080")
     theme = str(payload.get("theme") or "dark")
     initial_capital = int(payload.get("initial_capital") or 1000000)
     price_mode = str(payload.get("price_mode") or "close")
 
-    if kind == "inst":
-        if not payload.get("buy") and not payload.get("sell"):
-            raise ValueError("inst payload requires buy or sell list")
-    if kind == "inst":
-        from app.services.institution_service import pack_items
-
-        page = "/inst-render"
-        query = urlencode(
-            {
-                "render": "1",
-                "kind": "inst",
-                "as_of": str(payload.get("as_of") or ""),
-                "video_seconds": video_seconds,
-                "quality": quality,
-                "style": str(payload.get("style") or "classic"),
-                "buy": pack_items(payload.get("buy") or []),
-                "sell": pack_items(payload.get("sell") or []),
-            }
-        )
-    elif kind == "text":
-        text_value = str(payload.get("text") or "").strip()
-        if len(text_value) < 5:
-            raise ValueError("text payload requires text")
-    elif kind == "ranking":
-        items = payload.get("items") or []
-        if not items:
-            raise ValueError("ranking payload requires items")
-    elif not symbol or not buy_date:
-        raise ValueError("render_video payload requires symbol and buy_date")
+    # ---- 参数校验 ----
     if quality not in {"1080", "2k", "4k"}:
         raise ValueError(f"unsupported video quality: {quality}")
-    # 个股视频用 dark/warm/tech，心法视频用纸张主题，各自校验
-    if kind == "inst":
-        if not payload.get("buy") and not payload.get("sell"):
-            raise ValueError("inst payload requires buy or sell list")
-    if kind == "text":
-        if theme not in {"paper", "ink", "mint"}:
-            raise ValueError(f"unsupported text theme: {theme}")
-    elif theme not in {"dark", "warm", "tech"}:
-        raise ValueError(f"unsupported video theme: {theme}")
     if price_mode not in {"open", "close"}:
         raise ValueError(f"unsupported price_mode: {price_mode}")
+
+    if kind == "lesson":
+        if not payload.get("scenes"):
+            raise ValueError("lesson payload requires scenes")
+    elif kind == "inst":
+        if not payload.get("buy") and not payload.get("sell"):
+            raise ValueError("inst payload requires buy or sell list")
+    elif kind == "text":
+        if len(str(payload.get("text") or "").strip()) < 5:
+            raise ValueError("text payload requires text")
+        if theme not in {"paper", "ink", "mint"}:
+            raise ValueError(f"unsupported text theme: {theme}")
+    elif kind == "ranking":
+        if not payload.get("items"):
+            raise ValueError("ranking payload requires items")
+        if theme not in {"dark", "warm", "tech"}:
+            raise ValueError(f"unsupported video theme: {theme}")
+    else:
+        if not symbol or not buy_date:
+            raise ValueError("render_video payload requires symbol and buy_date")
+        if theme not in {"dark", "warm", "tech"}:
+            raise ValueError(f"unsupported video theme: {theme}")
 
     try:
         import playwright  # noqa: F401
     except ImportError as exc:
-        raise RuntimeError("playwright is not installed; run: pip install playwright && playwright install chromium") from exc
+        raise RuntimeError(
+            "playwright is not installed; run: pip install playwright && playwright install chromium"
+        ) from exc
 
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         try:
             import imageio_ffmpeg
+
             ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
         except Exception as exc:
             raise RuntimeError("ffmpeg is not installed or not on PATH") from exc
 
     frontend_url = os.getenv("QUANTOP_FRONTEND_URL", DEFAULT_FRONTEND_URL).rstrip("/")
-    if kind == "inst":
-        if not payload.get("buy") and not payload.get("sell"):
-            raise ValueError("inst payload requires buy or sell list")
-    if kind == "inst":
+
+    # ---- 渲染页与参数 ----
+    if kind == "lesson":
+        page = "/video/lesson-render"
+        query = urlencode(
+            {
+                "render": "1",
+                "kind": "lesson",
+                "job": job_id,
+                "video_seconds": video_seconds,
+                "quality": quality,
+            }
+        )
+    elif kind == "inst":
         from app.services.institution_service import pack_items
 
         page = "/inst-render"
@@ -190,16 +188,13 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
             }
         )
     elif kind == "text":
-        text_value = str(payload.get("text") or "").strip()
-        if len(text_value) < 5:
-            raise ValueError("text payload requires text")
         page = "/text-render"
         query = urlencode(
             {
                 "render": "1",
                 "kind": "text",
                 "title": str(payload.get("title") or ""),
-                "text": text_value,
+                "text": str(payload.get("text") or "").strip(),
                 "signature": str(payload.get("signature") or ""),
                 "theme": theme,
                 "video_seconds": video_seconds,
@@ -248,6 +243,8 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
         if offset_value is not None:
             query_data["content_offset"] = offset_value
         query = urlencode(query_data)
+
+
     page_url = f"{frontend_url}{page}?{query}"
 
     VIDEO_ROOT.mkdir(parents=True, exist_ok=True)

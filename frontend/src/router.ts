@@ -9,6 +9,8 @@ import SchedulerView from "@/views/SchedulerView.vue";
 import StudioView from "@/views/StudioView.vue";
 import VideoJobsView from "@/views/VideoJobsView.vue";
 import VideoLibraryView from "@/views/VideoLibraryView.vue";
+import LessonVideoView from "@/views/LessonVideoView.vue";
+import LessonRenderView from "@/views/LessonRenderView.vue";
 import VideoMakerView from "@/views/VideoMakerView.vue";
 import RankMakerView from "@/views/RankMakerView.vue";
 import RankVideoView from "@/views/RankVideoView.vue";
@@ -48,6 +50,8 @@ const router = createRouter({
         { path: "stock", component: VideoMakerView },
         { path: "jobs", component: VideoJobsView },
         { path: "library", component: VideoLibraryView },
+        { path: "lesson", component: LessonVideoView },
+        { path: "lesson-render", component: LessonRenderView },
       ],
     },
     { path: "/rank-video", component: RankVideoView },

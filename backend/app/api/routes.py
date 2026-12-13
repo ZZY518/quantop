@@ -1082,6 +1082,69 @@ def create_inst_video_job(payload: dict, db: Session = Depends(get_db)):
     return {"job_id": job.id, "as_of": as_of, "buy": len(buy_items), "sell": len(sell_items)}
 
 
+@router.post("/video/lesson-job")
+def create_lesson_video_job(payload: dict, db: Session = Depends(get_db)):
+    title = str(payload.get("title") or "指标教学").strip()[:30]
+    subtitle = str(payload.get("subtitle") or "").strip()[:40]
+    raw_scenes = payload.get("scenes") or []
+    if not isinstance(raw_scenes, list) or not raw_scenes:
+        raise HTTPException(status_code=400, detail="至少写一段讲解")
+
+    scenes: list[dict] = []
+    for scene in raw_scenes[:24]:
+        if not isinstance(scene, dict):
+            continue
+        scene_title = str(scene.get("title") or "").strip()[:30]
+        scene_text = str(scene.get("text") or "").strip()[:300]
+        if not scene_title and not scene_text:
+            continue
+        scenes.append(
+            {
+                "title": scene_title,
+                "text": scene_text,
+                "chart": str(scene.get("chart") or ""),
+            }
+        )
+    if not scenes:
+        raise HTTPException(status_code=400, detail="讲解内容都是空的")
+
+    seconds = payload.get("video_seconds")
+    if not seconds:
+        seconds = max(15, min(180, len(scenes) * 9))
+    seconds = max(10, min(180, int(seconds)))
+
+    job = create_job(
+        db,
+        "render_video",
+        {
+            "kind": "lesson",
+            "title": title,
+            "subtitle": subtitle,
+            "scenes": scenes,
+            "video_seconds": seconds,
+            "quality": str(payload.get("quality") or "1080"),
+            "music": str(payload.get("music") or ""),
+        },
+    )
+    return {"job_id": job.id, "scenes": len(scenes), "video_seconds": seconds}
+
+
+@router.get("/video/lesson-script/{job_id}")
+def get_lesson_script(job_id: int, db: Session = Depends(get_db)):
+    job = db.get(Job, job_id)
+    if job is None or job.type != "render_video":
+        raise HTTPException(status_code=404, detail="lesson job not found")
+    payload = json.loads(job.payload_json or "{}")
+    if payload.get("kind") != "lesson":
+        raise HTTPException(status_code=404, detail="not a lesson job")
+    return {
+        "title": payload.get("title") or "指标教学",
+        "subtitle": payload.get("subtitle") or "",
+        "scenes": payload.get("scenes") or [],
+        "video_seconds": int(payload.get("video_seconds") or 30),
+    }
+
+
 @router.get("/video/music")
 def get_video_music():
     return {"tracks": list_music()}
