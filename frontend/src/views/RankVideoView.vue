@@ -113,7 +113,8 @@ function drawFrame(progress: number): void {
   const rows = items.length || 1;
   // 按可用高度均分，行数多时自动压缩，保证不溢出
   const gap = Math.min(16, (listHeight / rows) * 0.12);
-  const rowHeight = Math.max(70, Math.min(148, (listHeight - gap * (rows - 1)) / rows));
+  const maxRow = rows <= 4 ? 200 : rows <= 8 ? 158 : 148;
+  const rowHeight = Math.max(70, Math.min(maxRow, (listHeight - gap * (rows - 1)) / rows));
   const barLeft = 80;
   const barWidth = 920;
   const maxPct = Math.max(1, ...items.map((item) => Math.abs(item.pct)));

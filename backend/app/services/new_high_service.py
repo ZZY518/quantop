@@ -117,6 +117,61 @@ def list_new_highs(
     }
 
 
+def resolve_rank_items(db: Session, raw_items: list) -> list[dict]:
+    """把用户手工输入的代码补全成榜单行：名称从 asset，涨幅优先实时行情、其次日线。"""
+    from app.data_sources.sina_cn_quote_client import SinaCnQuoteClient
+
+    symbols: list[str] = []
+    provided: dict[str, dict] = {}
+    for item in raw_items:
+        if isinstance(item, str):
+            symbol = item.strip().upper()
+            provided[symbol] = {}
+        elif isinstance(item, dict):
+            symbol = str(item.get("symbol") or "").strip().upper()
+            if symbol:
+                provided[symbol] = item
+        else:
+            continue
+        if symbol and symbol not in symbols:
+            symbols.append(symbol)
+
+    if not symbols:
+        return []
+
+    names = dict(db.execute(select(Asset.symbol, Asset.name).where(Asset.symbol.in_(symbols))).all())
+    try:
+        quotes = SinaCnQuoteClient().get_quotes(symbols)
+    except Exception:
+        quotes = {}
+
+    result: list[dict] = []
+    for symbol in symbols:
+        quote = quotes.get(symbol) or {}
+        pct = provided[symbol].get("pct")
+        if pct is None:
+            pct = quote.get("pct_chg")
+        if pct is None:
+            row = db.execute(
+                select(MarketBar.pct_chg, MarketBar.close)
+                .where(MarketBar.symbol == symbol, MarketBar.period == "1d")
+                .order_by(MarketBar.trade_date.desc())
+                .limit(1)
+            ).first()
+            if row is not None:
+                pct = float(row[0]) if row[0] is not None else None
+        name = quote.get("name") or provided[symbol].get("name") or names.get(symbol) or symbol
+        result.append(
+            {
+                "symbol": symbol,
+                "name": str(name),
+                "pct": round(float(pct), 2) if pct is not None else 0.0,
+                "close": round(float(quote["price"]), 2) if quote.get("price") else provided[symbol].get("close"),
+            }
+        )
+    return result
+
+
 def resolve_buy_date(db: Session, symbol: str, trading_days_back: int = 60) -> date | None:
     """给视频任务挑一个起点：往前 N 个交易日那根 K 线的日期。"""
     bars = db.execute(

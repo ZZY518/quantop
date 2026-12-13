@@ -35,7 +35,7 @@ from app.schemas.domain import (
 )
 from app.services.job_service import cancel_job, create_job
 from app.services.huawei_service import get_huawei_board, list_huawei_boards
-from app.services.new_high_service import list_new_highs, resolve_buy_date
+from app.services.new_high_service import list_new_highs, resolve_buy_date, resolve_rank_items
 from app.services.qdii_service import get_qdii_detail, list_qdii_funds
 from app.services.query_service import (
     get_asset,
@@ -823,26 +823,41 @@ def create_video_jobs_batch(payload: dict, db: Session = Depends(get_db)):
     return context
 
 
+@router.post("/market/resolve-symbols")
+def resolve_symbols(payload: dict, db: Session = Depends(get_db)):
+    symbols = payload.get("symbols") or []
+    if not isinstance(symbols, list) or not symbols:
+        raise HTTPException(status_code=400, detail="symbols is required")
+    return {"items": resolve_rank_items(db, symbols[:20])}
+
+
 @router.post("/video/rank-job")
 def create_rank_video_job(payload: dict, db: Session = Depends(get_db)):
     days = int(payload.get("days") or 20)
     basis = str(payload.get("basis") or "close")
     limit = max(3, min(20, int(payload.get("limit") or 10)))
     sort = str(payload.get("sort") or "pct")
-    screen = list_new_highs(db, days=days, basis=basis, limit=limit, sort=sort)
-    if not screen["hits"]:
-        raise HTTPException(status_code=400, detail="当天没有符合条件的新高股")
-
-    items = [
-        {
-            "symbol": hit["symbol"],
-            "name": hit.get("name") or hit["symbol"],
-            "pct": hit.get("pct_chg") or 0.0,
-            "close": hit.get("close"),
-            "break_pct": hit.get("break_pct"),
-        }
-        for hit in screen["hits"][:limit]
-    ]
+    manual = payload.get("items")
+    if isinstance(manual, list) and manual:
+        items = resolve_rank_items(db, manual)[:20]
+        as_of = None
+        if not items:
+            raise HTTPException(status_code=400, detail="输入的代码都没查到行情")
+    else:
+        screen = list_new_highs(db, days=days, basis=basis, limit=limit, sort=sort)
+        if not screen["hits"]:
+            raise HTTPException(status_code=400, detail="当天没有符合条件的新高股")
+        as_of = screen["as_of"]
+        items = [
+            {
+                "symbol": hit["symbol"],
+                "name": hit.get("name") or hit["symbol"],
+                "pct": hit.get("pct_chg") or 0.0,
+                "close": hit.get("close"),
+                "break_pct": hit.get("break_pct"),
+            }
+            for hit in screen["hits"][:limit]
+        ]
     title = str(payload.get("title") or ("创月新高" if days <= 22 else f"创{days}日新高"))
     job = create_job(
         db,
@@ -850,14 +865,14 @@ def create_rank_video_job(payload: dict, db: Session = Depends(get_db)):
         {
             "kind": "ranking",
             "title": title,
-            "as_of": screen["as_of"],
+            "as_of": as_of or date.today().isoformat(),
             "items": items,
             "video_seconds": int(payload.get("video_seconds") or 20),
             "quality": str(payload.get("quality") or "1080"),
             "theme": str(payload.get("theme") or "dark"),
         },
     )
-    return {"job_id": job.id, "count": len(items), "as_of": screen["as_of"]}
+    return {"job_id": job.id, "count": len(items), "as_of": as_of}
 
 
 @router.get("/market/us-sectors")
