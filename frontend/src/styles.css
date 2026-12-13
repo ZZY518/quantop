@@ -126,7 +126,12 @@ nav a.router-link-active {
 
 .segmented {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.segmented button {
+  white-space: nowrap;
 }
 
 .stock-header {

@@ -6,6 +6,8 @@ import StockView from "@/views/StockView.vue";
 import FactorsView from "@/views/FactorsView.vue";
 import SyncView from "@/views/SyncView.vue";
 import SchedulerView from "@/views/SchedulerView.vue";
+import StudioView from "@/views/StudioView.vue";
+import VideoJobsView from "@/views/VideoJobsView.vue";
 import VideoMakerView from "@/views/VideoMakerView.vue";
 import RankMakerView from "@/views/RankMakerView.vue";
 import RankVideoView from "@/views/RankVideoView.vue";
@@ -34,13 +36,24 @@ const router = createRouter({
     { path: "/new-highs", component: NewHighView },
     { path: "/sync", component: SyncView },
     { path: "/scheduler", component: SchedulerView },
-    { path: "/video", component: VideoMakerView },
+    {
+      path: "/video",
+      component: StudioView,
+      redirect: "/video/rank",
+      children: [
+        { path: "rank", component: RankMakerView },
+        { path: "text", component: TextVideoView },
+        { path: "inst", component: InstitutionView },
+        { path: "stock", component: VideoMakerView },
+        { path: "jobs", component: VideoJobsView },
+      ],
+    },
     { path: "/rank-video", component: RankVideoView },
-    { path: "/rank", component: RankMakerView },
-    { path: "/text-video", component: TextVideoView },
     { path: "/text-render", component: TextRenderView },
-    { path: "/institution", component: InstitutionView },
     { path: "/inst-render", component: InstRenderView },
+    { path: "/rank", redirect: "/video/rank" },
+    { path: "/text-video", redirect: "/video/text" },
+    { path: "/institution", redirect: "/video/inst" },
   ],
 });
 

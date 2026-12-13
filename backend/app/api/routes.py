@@ -614,6 +614,45 @@ def delete_video_job(job_id: int, db: Session = Depends(get_db)):
     return {"ok": True, "id": job_id}
 
 
+@router.get("/video/tasks")
+def list_video_tasks(limit: int = Query(default=60, ge=1, le=200), db: Session = Depends(get_db)):
+    """视频任务列表（含排队/失败）：kind 和摘要由 payload 解析。"""
+    rows = db.scalars(
+        select(Job).where(Job.type == "render_video").order_by(Job.id.desc()).limit(limit)
+    ).all()
+    items = []
+    for job in rows:
+        try:
+            payload = json.loads(job.payload_json or "{}")
+        except (TypeError, ValueError):
+            payload = {}
+        kind = str(payload.get("kind") or "stock")
+        if kind == "ranking":
+            summary = f'{payload.get("title") or "榜单"} · {len(payload.get("items") or [])} 只'
+        elif kind == "text":
+            summary = f'{payload.get("title") or "心法"} · {len(str(payload.get("text") or ""))} 字'
+        elif kind == "inst":
+            summary = (
+                f'{payload.get("as_of") or ""} · 买 {len(payload.get("buy") or [])} / 卖 {len(payload.get("sell") or [])}'
+            )
+        else:
+            summary = f'{payload.get("symbol") or ""} {payload.get("buy_date") or ""}'.strip()
+        items.append(
+            {
+                "id": job.id,
+                "kind": kind,
+                "summary": summary,
+                "status": job.status,
+                "progress_done": job.progress_done,
+                "progress_total": job.progress_total,
+                "error_message": job.error_message,
+                "updated_at": job.updated_at.isoformat() if job.updated_at else None,
+                "downloadable": job.status == "succeeded",
+            }
+        )
+    return items
+
+
 @router.get("/video/jobs/{job_id}/download")
 def download_video_job(job_id: int, db: Session = Depends(get_db)):
     job = db.get(Job, job_id)

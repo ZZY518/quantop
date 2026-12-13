@@ -226,7 +226,7 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
             }
         )
     else:
-        page = "/video"
+        page = "/video/stock"
         query_data = {
             "render": "1",
             "symbol": symbol,
