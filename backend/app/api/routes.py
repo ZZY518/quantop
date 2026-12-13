@@ -1114,7 +1114,7 @@ def create_lesson_video_job(payload: dict, db: Session = Depends(get_db)):
     seconds = payload.get("video_seconds")
     if not seconds:
         # 封面 + 目录 + 每段 11 秒 + 总结
-        seconds = max(15, min(200, 12 + len(scenes) * 11))
+        seconds = max(15, min(220, 14 + len(scenes) * 13))
     seconds = max(10, min(180, int(seconds)))
 
     job = create_job(

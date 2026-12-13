@@ -206,18 +206,39 @@ function drawMacd(ctx: CanvasRenderingContext2D, x: number, y: number, w: number
   ctx.textAlign = "left";
 }
 
-/** 生成一段有趋势的合成行情，用于画 K 线示意 */
-function makeSeries(n = 90): { open: number; high: number; low: number; close: number }[] {
-  const bars: { open: number; high: number; low: number; close: number }[] = [];
+/** 固定种子的随机数，保证每一帧画出来的是同一段行情 */
+function seeded(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let x = state;
+    x = Math.imul(x ^ (x >>> 15), x | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 合成一段更像真实行情的 K 线：趋势分段、跳空、影线、量能 */
+function makeSeries(n = 110) {
+  const rand = seeded(20261213);
+  const bars: { open: number; high: number; low: number; close: number; volume: number }[] = [];
   let price = 100;
+  let regime = 1;
+  let vol = 0.9;
   for (let i = 0; i < n; i += 1) {
-    const phase = Math.floor(i / 26) % 2 === 0 ? 1 : -1;
-    const drift = phase * 0.28 + Math.sin(i / 6) * 0.35;
-    const open = price;
-    const close = open + drift;
-    const high = Math.max(open, close) + 0.35 + Math.abs(Math.sin(i * 1.7)) * 0.5;
-    const low = Math.min(open, close) - 0.35 - Math.abs(Math.cos(i * 1.3)) * 0.5;
-    bars.push({ open, high, low, close });
+    if (i % 20 === 0) {
+      regime = (i / 20) % 2 === 0 ? 1 : -1;
+      vol = 0.55 + rand() * 0.9;
+    }
+    const gap = (rand() - 0.5) * vol * 0.7;
+    const open = price + gap;
+    const drift = regime * (0.16 + rand() * 0.22);
+    const noise = (rand() - 0.5) * vol * 1.6;
+    const close = open + drift + noise;
+    const high = Math.max(open, close) + rand() * vol * 0.9;
+    const low = Math.min(open, close) - rand() * vol * 0.9;
+    const body = Math.abs(close - open);
+    bars.push({ open, high, low, close, volume: 0.4 + body * 2 + rand() * 0.6 });
     price = close;
   }
   return bars;
@@ -462,6 +483,25 @@ function drawKlinePanel(
         ctx.setLineDash([]);
       }
     }
+  }
+
+  // 价格刻度
+  ctx.font = '500 18px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillStyle = "rgba(143,162,187,0.75)";
+  ctx.textAlign = "right";
+  ctx.fillText(maxP.toFixed(1), x + w - 12, priceTop + 8);
+  ctx.fillText(minP.toFixed(1), x + w - 12, priceTop + priceH + 4);
+  ctx.textAlign = "left";
+
+  // 标注处补上三个具体数值，讲的时候有据可依
+  if (markIndex >= 0) {
+    const diffVal = dif[markIndex];
+    const deaVal = dea[markIndex];
+    const histVal = hist[markIndex];
+    ctx.font = '600 20px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillStyle = "rgba(219,230,245,0.9)";
+    const text = `DIF ${diffVal.toFixed(2)}   DEA ${deaVal.toFixed(2)}   柱 ${histVal.toFixed(2)}`;
+    ctx.fillText(text, innerX + 4, macdTop - 10);
   }
 
   // 图例
@@ -727,10 +767,10 @@ function drawScenePage(ctx: CanvasRenderingContext2D, scene: Scene, index: numbe
     const chartProgress = Math.min(1, Math.max(0, (local - 0.14) / 0.4));
     if (chartProgress > 0) {
       // 给上方的要点条留出空间，标注箭头才不会压到它
-      const chartY = Math.min(1160, Math.max(cursor + 56, 760));
-      ctx.globalAlpha = alpha * easeOut(chartProgress * 2.5);
+      const chartY = Math.min(1120, Math.max(cursor + 50, 720));
+      ctx.globalAlpha = alpha * easeOut(chartProgress * 3);
       if (scene.chart === "kline")
-        drawKlinePanel(ctx, 76, chartY, 928, 560, chartProgress, scene.mark || "");
+        drawKlinePanel(ctx, 76, chartY, 928, 640, chartProgress, scene.mark || "");
       else drawMacd(ctx, 76, chartY, 928, 470, chartProgress);
       ctx.globalAlpha = alpha;
     }

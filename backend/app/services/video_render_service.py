@@ -255,7 +255,8 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
     frames_dir.mkdir(parents=True, exist_ok=True)
     output_path = job_dir / "output.mp4"
 
-    total_frames = max(30, round(video_seconds * 30))
+    fps = 24 if kind == "lesson" else 30
+    total_frames = max(30, round(video_seconds * fps))
     from playwright.sync_api import sync_playwright
 
     try:
@@ -298,15 +299,15 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
                         str(ffmpeg),
                         "-y",
                         "-framerate",
-                        "30",
+                        str(fps),
                         "-i",
                         str(frames_dir / "frame-%05d.png"),
                         "-c:v",
                         "libx264",
                         "-preset",
-                        "slow",
+                        "veryfast",
                         "-crf",
-                        "18",
+                        "20",
                         "-pix_fmt",
                         "yuv420p",
                         "-profile:v",
