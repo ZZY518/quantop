@@ -11,6 +11,8 @@ import RankMakerView from "@/views/RankMakerView.vue";
 import RankVideoView from "@/views/RankVideoView.vue";
 import TextVideoView from "@/views/TextVideoView.vue";
 import TextRenderView from "@/views/TextRenderView.vue";
+import InstitutionView from "@/views/InstitutionView.vue";
+import InstRenderView from "@/views/InstRenderView.vue";
 import UsSectorsView from "@/views/UsSectorsView.vue";
 import UsConceptsView from "@/views/UsConceptsView.vue";
 import QdiiView from "@/views/QdiiView.vue";
@@ -37,6 +39,8 @@ const router = createRouter({
     { path: "/rank", component: RankMakerView },
     { path: "/text-video", component: TextVideoView },
     { path: "/text-render", component: TextRenderView },
+    { path: "/institution", component: InstitutionView },
+    { path: "/inst-render", component: InstRenderView },
   ],
 });
 

@@ -35,6 +35,7 @@ from app.schemas.domain import (
 )
 from app.services.job_service import cancel_job, create_job
 from app.services.huawei_service import get_huawei_board, list_huawei_boards
+from app.services.institution_service import list_institution_flows
 from app.services.new_high_service import list_new_highs, resolve_buy_date, resolve_rank_items
 from app.services.qdii_service import get_qdii_detail, list_qdii_funds
 from app.services.query_service import (
@@ -55,7 +56,7 @@ from app.services.sync_bridge_service import run_listing_history_task, run_rebui
 from app.services.sync_service import SyncService
 from app.services.us_concept_service import list_us_concepts
 from app.services.us_sector_service import list_us_sectors
-from app.services.video_render_service import VIDEO_ROOT
+from app.services.video_render_service import VIDEO_ROOT, list_music
 from app.services.hot_rank_service import hot_rank
 from app.jobs.scheduler import reload_scheduler_jobs, scheduler_holder
 
@@ -807,6 +808,7 @@ def create_video_jobs_batch(payload: dict, db: Session = Depends(get_db)):
         "end_pct",
         "content_offset",
         "badge",
+        "music",
     }
     base = {key: value for key, value in payload.items() if key in keep}
     created: list[dict] = []
@@ -832,6 +834,81 @@ def resolve_symbols(payload: dict, db: Session = Depends(get_db)):
     return {"items": items, "unmatched": unmatched}
 
 
+@router.get("/market/institution-flows")
+def get_institution_flows(
+    days: int = Query(default=10, ge=1, le=30),
+    top: int = Query(default=5, ge=1, le=20),
+    refresh: bool = False,
+):
+    return list_institution_flows(days=days, top=top, refresh=refresh)
+
+
+@router.post("/video/inst-job")
+def create_inst_video_job(payload: dict, db: Session = Depends(get_db)):
+    days = int(payload.get("days") or 10)
+    top = int(payload.get("top") or 5)
+
+    # 手动输入优先：net 传的是「亿」，这里统一换成元
+    def normalize(raw) -> list[dict]:
+        items: list[dict] = []
+        for item in raw or []:
+            name = str(item.get("name") or "").strip()
+            if not name:
+                continue
+            try:
+                net = float(item.get("net") or 0) * 1e8
+            except (TypeError, ValueError):
+                net = 0.0
+            try:
+                pct = float(item.get("pct") or 0)
+            except (TypeError, ValueError):
+                pct = 0.0
+            items.append(
+                {
+                    "symbol": str(item.get("symbol") or ""),
+                    "name": name,
+                    "net": net,
+                    "pct": pct,
+                }
+            )
+        return items
+
+    manual_buy = normalize(payload.get("buy_items"))
+    manual_sell = normalize(payload.get("sell_items"))
+    if manual_buy or manual_sell:
+        buy_items = manual_buy[:20]
+        sell_items = manual_sell[:20]
+        as_of = str(payload.get("as_of") or date.today().isoformat())
+    else:
+        data = list_institution_flows(days=days, top=top, refresh=False)
+        if not data["buy"] and not data["sell"]:
+            raise HTTPException(status_code=400, detail="最近没有龙虎榜机构数据，换个区间试试")
+        buy_items = data["buy"]
+        sell_items = data["sell"]
+        as_of = data["as_of"]
+
+    job = create_job(
+        db,
+        "render_video",
+        {
+            "kind": "inst",
+            "as_of": as_of,
+            "buy": buy_items,
+            "sell": sell_items,
+            "video_seconds": int(payload.get("video_seconds") or 20),
+            "quality": str(payload.get("quality") or "1080"),
+            "style": str(payload.get("style") or "classic"),
+            "music": str(payload.get("music") or ""),
+        },
+    )
+    return {"job_id": job.id, "as_of": as_of, "buy": len(buy_items), "sell": len(sell_items)}
+
+
+@router.get("/video/music")
+def get_video_music():
+    return {"tracks": list_music()}
+
+
 @router.post("/video/text-job")
 def create_text_video_job(payload: dict, db: Session = Depends(get_db)):
     text = str(payload.get("text") or "").strip()
@@ -854,6 +931,7 @@ def create_text_video_job(payload: dict, db: Session = Depends(get_db)):
             "theme": str(payload.get("theme") or "paper"),
             "video_seconds": int(seconds),
             "quality": str(payload.get("quality") or "1080"),
+            "music": str(payload.get("music") or ""),
         },
     )
     return {"job_id": job.id, "video_seconds": int(seconds), "chars": len(text)}
@@ -907,6 +985,7 @@ def create_rank_video_job(payload: dict, db: Session = Depends(get_db)):
             "style": str(payload.get("style") or "classic"),
             "quality": str(payload.get("quality") or "1080"),
             "theme": str(payload.get("theme") or "dark"),
+            "music": str(payload.get("music") or ""),
         },
     )
     return {"job_id": job.id, "count": len(items), "as_of": as_of}

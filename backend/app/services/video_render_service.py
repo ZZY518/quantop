@@ -15,6 +15,10 @@ from app.models.domain import Job
 
 ROOT = Path(__file__).resolve().parents[3]
 VIDEO_ROOT = ROOT / "data" / "videos"
+# 背景音乐放这里，渲染时自动混进去；留空则输出无声视频
+MUSIC_ROOT = ROOT / "data" / "music"
+MUSIC_SUFFIXES = {".mp3", ".m4a", ".wav", ".aac", ".flac"}
+MUSIC_VOLUME = 0.28
 
 DEFAULT_FRONTEND_URL = "http://127.0.0.1:3000"
 
@@ -31,6 +35,74 @@ def _update_progress(db: Session, job_id: int, done: int, total: int, message: s
     publish_progress("video_render", done, total, message, job_id=job_id)
 
 
+def list_music() -> list[str]:
+    if not MUSIC_ROOT.exists():
+        return []
+    return sorted(p.name for p in MUSIC_ROOT.iterdir() if p.suffix.lower() in MUSIC_SUFFIXES)
+
+
+def _pick_music(name: str | None) -> Path | None:
+    """music 参数：空/none → 不配乐；auto → 随机一首；其它按文件名取。"""
+    value = (name or "").strip()
+    if not value or value.lower() == "none":
+        return None
+    tracks = list_music()
+    if not tracks:
+        return None
+    if value.lower() == "auto":
+        import random
+
+        return MUSIC_ROOT / random.choice(tracks)
+    candidate = MUSIC_ROOT / value
+    return candidate if candidate.is_file() else None
+
+
+def _mix_music(video_path: Path, music_path: Path, duration: float, ffmpeg: str) -> bool:
+    """把音乐循环铺满整条视频，带淡入淡出，音量压到人声之下。"""
+    tmp_path = video_path.with_name("output_with_music.mp4")
+    fade_out_start = max(0.0, duration - 2.0)
+    filter_complex = (
+        f"[1:a]volume={MUSIC_VOLUME},afade=t=in:st=0:d=1.2,"
+        f"afade=t=out:st={fade_out_start:.2f}:d=2[a]"
+    )
+    try:
+        subprocess.run(
+            [
+                ffmpeg,
+                "-y",
+                "-i",
+                str(video_path),
+                "-stream_loop",
+                "-1",
+                "-i",
+                str(music_path),
+                "-filter_complex",
+                filter_complex,
+                "-map",
+                "0:v",
+                "-map",
+                "[a]",
+                "-c:v",
+                "copy",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "160k",
+                "-shortest",
+                str(tmp_path),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        tmp_path.unlink(missing_ok=True)
+        return False
+    tmp_path.replace(video_path)
+    return True
+
+
 def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
     kind = str(payload.get("kind") or "stock")
     symbol = str(payload.get("symbol") or "").strip()
@@ -41,7 +113,26 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
     initial_capital = int(payload.get("initial_capital") or 1000000)
     price_mode = str(payload.get("price_mode") or "close")
 
-    if kind == "text":
+    if kind == "inst":
+        if not payload.get("buy") and not payload.get("sell"):
+            raise ValueError("inst payload requires buy or sell list")
+    if kind == "inst":
+        from app.services.institution_service import pack_items
+
+        page = "/inst-render"
+        query = urlencode(
+            {
+                "render": "1",
+                "kind": "inst",
+                "as_of": str(payload.get("as_of") or ""),
+                "video_seconds": video_seconds,
+                "quality": quality,
+                "style": str(payload.get("style") or "classic"),
+                "buy": pack_items(payload.get("buy") or []),
+                "sell": pack_items(payload.get("sell") or []),
+            }
+        )
+    elif kind == "text":
         text_value = str(payload.get("text") or "").strip()
         if len(text_value) < 5:
             raise ValueError("text payload requires text")
@@ -54,6 +145,9 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
     if quality not in {"1080", "2k", "4k"}:
         raise ValueError(f"unsupported video quality: {quality}")
     # 个股视频用 dark/warm/tech，心法视频用纸张主题，各自校验
+    if kind == "inst":
+        if not payload.get("buy") and not payload.get("sell"):
+            raise ValueError("inst payload requires buy or sell list")
     if kind == "text":
         if theme not in {"paper", "ink", "mint"}:
             raise ValueError(f"unsupported text theme: {theme}")
@@ -76,7 +170,26 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
             raise RuntimeError("ffmpeg is not installed or not on PATH") from exc
 
     frontend_url = os.getenv("QUANTOP_FRONTEND_URL", DEFAULT_FRONTEND_URL).rstrip("/")
-    if kind == "text":
+    if kind == "inst":
+        if not payload.get("buy") and not payload.get("sell"):
+            raise ValueError("inst payload requires buy or sell list")
+    if kind == "inst":
+        from app.services.institution_service import pack_items
+
+        page = "/inst-render"
+        query = urlencode(
+            {
+                "render": "1",
+                "kind": "inst",
+                "as_of": str(payload.get("as_of") or ""),
+                "video_seconds": video_seconds,
+                "quality": quality,
+                "style": str(payload.get("style") or "classic"),
+                "buy": pack_items(payload.get("buy") or []),
+                "sell": pack_items(payload.get("sell") or []),
+            }
+        )
+    elif kind == "text":
         text_value = str(payload.get("text") or "").strip()
         if len(text_value) < 5:
             raise ValueError("text payload requires text")
@@ -216,9 +329,16 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
         raise RuntimeError(f"video render failed: {exc}") from exc
 
     shutil.rmtree(frames_dir, ignore_errors=True)
+
+    music = _pick_music(str(payload.get("music") or ""))
+    if music is not None:
+        _update_progress(db, job_id, total_frames, total_frames, f"配乐：{music.name}")
+        _mix_music(output_path, music, float(video_seconds), ffmpeg)
+
     _update_progress(db, job_id, total_frames, total_frames, "服务端视频已生成")
     return {
         "job_id": job_id,
         "video_path": str(output_path),
         "frames": total_frames,
+        "music": music.name if music is not None else None,
     }
