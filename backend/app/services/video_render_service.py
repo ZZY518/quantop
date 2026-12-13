@@ -41,7 +41,11 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
     initial_capital = int(payload.get("initial_capital") or 1000000)
     price_mode = str(payload.get("price_mode") or "close")
 
-    if kind == "ranking":
+    if kind == "text":
+        text_value = str(payload.get("text") or "").strip()
+        if len(text_value) < 5:
+            raise ValueError("text payload requires text")
+    elif kind == "ranking":
         items = payload.get("items") or []
         if not items:
             raise ValueError("ranking payload requires items")
@@ -49,7 +53,11 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
         raise ValueError("render_video payload requires symbol and buy_date")
     if quality not in {"1080", "2k", "4k"}:
         raise ValueError(f"unsupported video quality: {quality}")
-    if theme not in {"dark", "warm", "tech"}:
+    # 个股视频用 dark/warm/tech，心法视频用纸张主题，各自校验
+    if kind == "text":
+        if theme not in {"paper", "ink", "mint"}:
+            raise ValueError(f"unsupported text theme: {theme}")
+    elif theme not in {"dark", "warm", "tech"}:
         raise ValueError(f"unsupported video theme: {theme}")
     if price_mode not in {"open", "close"}:
         raise ValueError(f"unsupported price_mode: {price_mode}")
@@ -68,7 +76,24 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
             raise RuntimeError("ffmpeg is not installed or not on PATH") from exc
 
     frontend_url = os.getenv("QUANTOP_FRONTEND_URL", DEFAULT_FRONTEND_URL).rstrip("/")
-    if kind == "ranking":
+    if kind == "text":
+        text_value = str(payload.get("text") or "").strip()
+        if len(text_value) < 5:
+            raise ValueError("text payload requires text")
+        page = "/text-render"
+        query = urlencode(
+            {
+                "render": "1",
+                "kind": "text",
+                "title": str(payload.get("title") or ""),
+                "text": text_value,
+                "signature": str(payload.get("signature") or ""),
+                "theme": theme,
+                "video_seconds": video_seconds,
+                "quality": quality,
+            }
+        )
+    elif kind == "ranking":
         page = "/rank-video"
         query = urlencode(
             {

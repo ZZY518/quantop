@@ -832,6 +832,33 @@ def resolve_symbols(payload: dict, db: Session = Depends(get_db)):
     return {"items": items, "unmatched": unmatched}
 
 
+@router.post("/video/text-job")
+def create_text_video_job(payload: dict, db: Session = Depends(get_db)):
+    text = str(payload.get("text") or "").strip()
+    if len(text) < 5:
+        raise HTTPException(status_code=400, detail="文字太短了，至少写几个字")
+    if len(text) > 1200:
+        raise HTTPException(status_code=400, detail="文字最多 1200 字，超出请分两条")
+    seconds = payload.get("video_seconds")
+    if not seconds:
+        # 按字数估时长：大约每秒 12 个字，再加开头结尾各 2 秒
+        seconds = max(8, min(75, round(len(text) / 12) + 4))
+    job = create_job(
+        db,
+        "render_video",
+        {
+            "kind": "text",
+            "title": str(payload.get("title") or "")[:40],
+            "text": text,
+            "signature": str(payload.get("signature") or "")[:20],
+            "theme": str(payload.get("theme") or "paper"),
+            "video_seconds": int(seconds),
+            "quality": str(payload.get("quality") or "1080"),
+        },
+    )
+    return {"job_id": job.id, "video_seconds": int(seconds), "chars": len(text)}
+
+
 @router.post("/video/rank-job")
 def create_rank_video_job(payload: dict, db: Session = Depends(get_db)):
     days = int(payload.get("days") or 20)
