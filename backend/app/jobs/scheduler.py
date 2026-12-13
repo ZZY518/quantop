@@ -54,11 +54,11 @@ def _add_job(scheduler: BackgroundScheduler, config: SchedulerConfig) -> None:
         scheduler.pause_job(job_id)
 
 
-def _run_task(config_id: int, task_type: str, payload_json: str) -> None:
+def _run_task(config_id: int, task_type: str, payload_json: str, force: bool = False) -> None:
     db = SessionLocal()
     try:
         config = db.get(SchedulerConfig, config_id)
-        if config is None or not config.enabled:
+        if config is None or (not config.enabled and not force):
             return
         log = SyncTaskLog(
             task_name=task_type,
@@ -81,6 +81,10 @@ def _run_task(config_id: int, task_type: str, payload_json: str) -> None:
             run_sync_task(db, log.id, int(payload.get("limit") or 100))
         elif task_type == "rebuild_factors":
             run_rebuild_task(db, log.id)
+        elif task_type == "new_high_video":
+            from app.services.new_high_video_service import run_new_high_video_task
+
+            run_new_high_video_task(db, log.id, payload)
         else:
             log.status = "failed"
             log.progress_message = f"unsupported task type: {task_type}"

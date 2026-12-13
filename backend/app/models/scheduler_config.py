@@ -24,7 +24,8 @@ class SchedulerConfig(Base):
     )
 
 
-SUPPORTED_TASK_TYPES: dict[str, Literal["sync", "rebuild_factors"]] = {
+SUPPORTED_TASK_TYPES: dict[str, Literal["sync", "rebuild_factors", "new_high_video"]] = {
     "sync": "sync",
     "rebuild_factors": "rebuild_factors",
+    "new_high_video": "new_high_video",
 }

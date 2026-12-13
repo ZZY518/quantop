@@ -20,7 +20,7 @@
         </label>
         <label class="field">
           <span>任务类型</span>
-          <select v-model="form.task_type">
+          <select v-model="form.task_type" @change="applyTaskDefaults">
             <option v-for="t in taskTypes" :key="t" :value="t">{{ taskTypeLabel(t) }}</option>
           </select>
         </label>
@@ -39,6 +39,28 @@
           <span>同步数量</span>
           <input v-model.number="form.payload_json.limit" type="number" min="1" max="500" step="1" />
         </label>
+        <template v-if="form.task_type === 'new_high_video'">
+          <label class="field">
+            <span>新高天数</span>
+            <select v-model.number="form.payload_json.days">
+              <option :value="20">20 日</option>
+              <option :value="60">60 日</option>
+              <option :value="120">120 日</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>每天出片数</span>
+            <input v-model.number="form.payload_json.max_videos" type="number" min="1" max="20" />
+          </label>
+          <label class="field">
+            <span>视频时长(秒)</span>
+            <input v-model.number="form.payload_json.video_seconds" type="number" min="5" max="120" />
+          </label>
+          <label class="field">
+            <span>回看交易日</span>
+            <input v-model.number="form.payload_json.lookback_trading_days" type="number" min="5" max="250" />
+          </label>
+        </template>
         <label class="field field-wide">
           <span>说明</span>
           <input v-model.trim="form.description" placeholder="可选" />
@@ -79,6 +101,9 @@
               <td>{{ config.description || "-" }}</td>
               <td>
                 <div class="row-actions">
+                  <button class="secondary" @click="runNow(config)" :disabled="runningId === config.id">
+                    {{ runningId === config.id ? "执行中" : "立即执行" }}
+                  </button>
                   <button class="mini" @click="startEdit(config)">编辑</button>
                   <button
                     class="mini"
@@ -173,6 +198,16 @@ function cancelEdit() {
   editingId.value = null;
 }
 
+function applyTaskDefaults() {
+  if (form.task_type === "new_high_video") {
+    form.payload_json = { days: 20, max_videos: 3, video_seconds: 30, lookback_trading_days: 60 };
+  } else if (form.task_type === "sync") {
+    form.payload_json = { limit: 100 };
+  } else {
+    form.payload_json = {};
+  }
+}
+
 async function save() {
   if (!form.name.trim()) {
     error.value = "任务名称不能为空";
@@ -205,6 +240,23 @@ async function save() {
   }
 }
 
+const runningId = ref<number | null>(null);
+
+async function runNow(config: SchedulerConfig) {
+  runningId.value = config.id;
+  message.value = "";
+  error.value = "";
+  try {
+    await apiPost(`/scheduler/configs/${config.id}/run`, {});
+    message.value = `已触发「${config.name}」，可在同步日志查看进度`;
+    setTimeout(loadConfigs, 1500);
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : "触发失败";
+  } finally {
+    runningId.value = null;
+  }
+}
+
 async function toggleEnabled(config: SchedulerConfig) {
   try {
     await apiPut<SchedulerConfig>(`/scheduler/configs/${config.id}`, { enabled: !config.enabled });
@@ -228,7 +280,11 @@ async function remove(config: SchedulerConfig) {
 }
 
 function taskTypeLabel(value: string) {
-  const map: Record<string, string> = { sync: "同步数据", rebuild_factors: "重算因子评分" };
+  const map: Record<string, string> = {
+    sync: "同步数据",
+    rebuild_factors: "重算因子评分",
+    new_high_video: "新高自动出片",
+  };
   return map[value] || value;
 }
 

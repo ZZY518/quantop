@@ -532,6 +532,21 @@ def update_scheduler_config(
     return config
 
 
+@router.post("/scheduler/configs/{config_id}/run")
+def run_scheduler_config_now(config_id: int, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    config = db.get(SchedulerConfig, config_id)
+    if config is None:
+        raise HTTPException(status_code=404, detail="config not found")
+
+    def run() -> None:
+        from app.jobs.scheduler import _run_task
+
+        _run_task(config_id, config.task_type, config.payload_json, force=True)
+
+    background_tasks.add_task(run)
+    return {"status": "queued", "task_type": config.task_type}
+
+
 @router.delete("/scheduler/configs/{config_id}")
 def delete_scheduler_config(config_id: int, db: Session = Depends(get_db)):
     config = db.get(SchedulerConfig, config_id)
