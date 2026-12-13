@@ -105,7 +105,8 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
                 "quality": quality,
                 "theme": theme,
                 "items": ";".join(
-                    f"{item['symbol']}|{item['name']}|{item['pct']}" for item in payload.get("items") or []
+                    f"{item['symbol']}|{item['name']}|{item['pct']}|{item.get('break_pct') or ''}"
+                    for item in payload.get("items") or []
                 ),
             }
         )
