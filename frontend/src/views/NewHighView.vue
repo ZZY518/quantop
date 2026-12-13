@@ -18,7 +18,7 @@
       <div class="filters">
         <div class="segmented">
           <button v-for="option in dayOptions" :key="option" :class="{ secondary: days !== option }" @click="setDays(option)">
-            {{ option }} 日新高
+            {{ option === 0 ? "历史新高" : `${option} 日新高` }}
           </button>
         </div>
         <div class="segmented">
@@ -160,7 +160,7 @@ type NewHighResult = {
   hits: NewHighHit[];
 };
 
-const dayOptions = [20, 60, 120];
+const dayOptions = [20, 60, 120, 0];
 const days = ref(20);
 const basis = ref<"close" | "high">("close");
 const sortOptions = [
@@ -234,7 +234,14 @@ async function generateRank() {
       video_seconds: seconds.value,
       quality: quality.value,
       theme: theme.value,
-      title: days.value <= 22 ? "创月新高" : days.value <= 66 ? "创季新高" : "创半年新高",
+      title:
+        days.value === 0
+          ? "历史新高"
+          : days.value <= 22
+            ? "创月新高"
+            : days.value <= 66
+              ? "创季新高"
+              : "创半年新高",
     });
     lastJobs.value = [];
     message.value = `榜单视频已提交（任务 #${result.job_id}，${result.count} 只），到视频页下载。`;

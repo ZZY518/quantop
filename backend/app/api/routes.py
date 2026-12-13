@@ -776,7 +776,7 @@ def get_us_concepts(refresh: bool = False):
 
 @router.get("/market/new-highs")
 def get_new_highs(
-    days: int = Query(default=20, ge=2, le=250),
+    days: int = Query(default=20, ge=0, le=250),
     basis: str = Query(default="close", pattern="^(close|high)$"),
     limit: int = Query(default=50, ge=1, le=200),
     min_amount: float = Query(default=0.0, ge=0),
@@ -858,7 +858,13 @@ def create_rank_video_job(payload: dict, db: Session = Depends(get_db)):
             }
             for hit in screen["hits"][:limit]
         ]
-    title = str(payload.get("title") or ("创月新高" if days <= 22 else f"创{days}日新高"))
+    if days <= 0:
+        default_title = "历史新高"
+    elif days <= 22:
+        default_title = "创月新高"
+    else:
+        default_title = f"创{days}日新高"
+    title = str(payload.get("title") or default_title)
     job = create_job(
         db,
         "render_video",

@@ -20,12 +20,14 @@ def list_new_highs(
 ) -> dict:
     """筛出「创 N 日新高」的股票。
 
-    basis="close"：最新收盘价高于前 N 个交易日的最高收盘价（口径更严，自媒体常用）
-    basis="high" ：最新最高价突破前 N 个交易日的最高价（盘中破前高也算）
+    days=0 表示上市以来（历史新高），其余为最近 N 个交易日。
+    basis="close"：最新收盘价高于参考区间的最高收盘价（口径更严，自媒体常用）
+    basis="high" ：最新最高价突破参考区间的最高价（盘中破前高也算）
     """
     if basis not in {"close", "high"}:
         raise ValueError("basis must be close or high")
-    days = max(2, min(250, int(days)))
+    all_history = int(days) <= 0
+    days = 0 if all_history else max(2, min(250, int(days)))
     latest = db.scalar(
         select(func.max(MarketBar.trade_date)).where(
             MarketBar.period == "1d",
@@ -35,42 +37,66 @@ def list_new_highs(
     if latest is None:
         return _empty(days, basis)
 
-    window_start = latest - timedelta(days=days * 2 + 20)
-    rows = db.execute(
+    # 最新交易日的快照
+    latest_rows = db.execute(
         select(
             MarketBar.symbol,
-            MarketBar.trade_date,
             MarketBar.close,
             MarketBar.high,
             MarketBar.amount,
             MarketBar.pct_chg,
-        )
-        .where(
+        ).where(
             MarketBar.period == "1d",
             MarketBar.adjust == DEFAULT_ADJUST,
-            MarketBar.trade_date >= window_start,
+            MarketBar.trade_date == latest,
         )
-        .order_by(MarketBar.symbol, MarketBar.trade_date)
     ).all()
+    if not latest_rows:
+        return _empty(days, basis)
 
-    bars_by_symbol: dict[str, list[tuple]] = {}
-    for symbol, trade_date, close, high, amount, pct_chg in rows:
-        bars_by_symbol.setdefault(symbol, []).append((trade_date, close, high, amount, pct_chg))
+    # 参考区间的最高价/最高收盘：历史新高就扫全量，否则只看窗口
+    ref_column = MarketBar.close if basis == "close" else MarketBar.high
+    ref_query = select(
+        MarketBar.symbol,
+        func.max(ref_column).label("ref"),
+        func.count(ref_column).label("n"),
+    ).where(
+        MarketBar.period == "1d",
+        MarketBar.adjust == DEFAULT_ADJUST,
+        MarketBar.trade_date < latest,
+    )
+    if not all_history:
+        ref_query = ref_query.where(MarketBar.trade_date >= latest - timedelta(days=days * 2 + 20))
+    ref_map = {row[0]: (row[1], row[2]) for row in db.execute(ref_query.group_by(MarketBar.symbol)).all()}
+
+    # 参考最高价出现的日期，用于展示「前高日期」。
+    # 历史新高的区间是整个上市期，逐行扫描太慢，这里只对窗口口径查日期。
+    ref_dates: dict[str, date] = {}
+    if ref_map and not all_history:
+        pick_query = select(MarketBar.symbol, MarketBar.trade_date, ref_column).where(
+            MarketBar.period == "1d",
+            MarketBar.adjust == DEFAULT_ADJUST,
+            MarketBar.trade_date < latest,
+            MarketBar.trade_date >= latest - timedelta(days=days * 2 + 20),
+        )
+        for symbol, trade_date, value in db.execute(pick_query).all():
+            if symbol not in ref_map or value is None:
+                continue
+            if float(value) >= float(ref_map[symbol][0]):
+                ref_dates[symbol] = trade_date
 
     hits: list[dict] = []
-    for symbol, bars in bars_by_symbol.items():
-        if len(bars) < days + 1:
+    for symbol, close, high, amount, pct_chg in latest_rows:
+        ref_bundle = ref_map.get(symbol)
+        if ref_bundle is None:
             continue
-        # 只用最新交易日还在交易的标的，避免停牌股混进来
-        if bars[-1][0] != latest:
+        ref_raw, ref_count = ref_bundle
+        if ref_raw is None:
             continue
-        window = bars[-days - 1 : -1]
-        ref_values = [float(bar[1] if basis == "close" else bar[2]) for bar in window if bar[1] is not None]
-        if len(ref_values) < days:
+        if not all_history and (ref_count or 0) < days:
             continue
-        ref = max(ref_values)
-        ref_date = window[ref_values.index(ref)][0]
-        last_date, close, high, amount, pct_chg = bars[-1]
+        ref = float(ref_raw)
+        ref_date = ref_dates.get(symbol)
         if close is None:
             continue
         current = float(close if basis == "close" else (high if high is not None else close))
@@ -87,7 +113,7 @@ def list_new_highs(
                 "pct_chg": round(float(pct_chg), 2) if pct_chg is not None else None,
                 "amount": amount_value,
                 "prev_high": round(ref, 2),
-                "prev_high_date": ref_date.isoformat(),
+                "prev_high_date": ref_date.isoformat() if ref_date else None,
                 "break_pct": round((current / ref - 1) * 100, 2) if ref else None,
             }
         )
@@ -109,9 +135,10 @@ def list_new_highs(
     return {
         "as_of": latest.isoformat(),
         "days": days,
+        "scope": "all" if all_history else "window",
         "basis": basis,
         "sort": sort,
-        "universe": len(bars_by_symbol),
+        "universe": len(latest_rows),
         "count": len(hits),
         "hits": limited,
     }
@@ -190,4 +217,12 @@ def resolve_buy_date(db: Session, symbol: str, trading_days_back: int = 60) -> d
 
 
 def _empty(days: int, basis: str) -> dict:
-    return {"as_of": None, "days": days, "basis": basis, "universe": 0, "count": 0, "hits": []}
+    return {
+        "as_of": None,
+        "days": days,
+        "scope": "all" if days <= 0 else "window",
+        "basis": basis,
+        "universe": 0,
+        "count": 0,
+        "hits": [],
+    }

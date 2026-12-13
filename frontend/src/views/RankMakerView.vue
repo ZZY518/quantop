@@ -18,7 +18,7 @@
         <div class="filters">
           <div class="segmented">
             <button v-for="option in dayOptions" :key="option" :class="{ secondary: days !== option }" @click="days = option; loadAuto()">
-              {{ option }} 日新高
+              {{ option === 0 ? "历史新高" : `${option} 日新高` }}
             </button>
           </div>
           <div class="segmented">
@@ -130,7 +130,7 @@ import { apiGet, apiPost } from "@/lib/api";
 type RankItem = { symbol: string; name: string; pct: number; close?: number | null };
 
 const mode = ref<"auto" | "manual">("auto");
-const dayOptions = [20, 60, 120];
+const dayOptions = [20, 60, 120, 0];
 const sortOptions = [
   { value: "pct", label: "按涨幅" },
   { value: "amount", label: "按成交额" },
@@ -167,7 +167,14 @@ async function loadAuto() {
       pct: hit.pct_chg ?? 0,
       close: hit.close,
     }));
-    title.value = days.value <= 22 ? "今日创月新高" : days.value <= 66 ? "今日创季新高" : "今日创半年新高";
+    title.value =
+      days.value === 0
+        ? "今日历史新高"
+        : days.value <= 22
+          ? "今日创月新高"
+          : days.value <= 66
+            ? "今日创季新高"
+            : "今日创半年新高";
   } catch (err) {
     error.value = err instanceof Error ? err.message : "加载榜单失败";
   } finally {

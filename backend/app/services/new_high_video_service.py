@@ -12,7 +12,8 @@ from app.services.new_high_service import list_new_highs, resolve_buy_date
 
 def run_new_high_video_task(db: Session, log_id: int, payload: dict) -> dict:
     """每日新高 → 批量建视频任务。payload 控制筛选与出片参数。"""
-    days = max(2, min(250, int(payload.get("days") or 20)))
+    raw_days = int(payload.get("days") if payload.get("days") is not None else 20)
+    days = 0 if raw_days <= 0 else max(2, min(250, raw_days))
     basis = str(payload.get("basis") or "close")
     max_videos = max(1, min(20, int(payload.get("max_videos") or 5)))
     min_break = float(payload.get("min_break_pct") or 0.0)
@@ -70,6 +71,8 @@ def run_new_high_video_task(db: Session, log_id: int, payload: dict) -> dict:
 
 
 def _badge_for(days: int) -> str:
+    if days <= 0:
+        return "历史新高"
     if days <= 22:
         return "创月新高"
     if days <= 66:
