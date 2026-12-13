@@ -146,9 +146,18 @@ async function downloadZip() {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`打包失败（${response.status}）`);
     const blob = await response.blob();
+    const now = new Date();
+    const stamp = [
+      now.getFullYear(),
+      String(now.getMonth() + 1).padStart(2, "0"),
+      String(now.getDate()).padStart(2, "0"),
+      "_",
+      String(now.getHours()).padStart(2, "0"),
+      String(now.getMinutes()).padStart(2, "0"),
+    ].join("");
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `videos_${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "")}.zip`;
+    link.download = `videos_${stamp}.zip`;
     link.click();
     URL.revokeObjectURL(link.href);
     message.value = `已打包 ${selected.value.length} 条视频`;
