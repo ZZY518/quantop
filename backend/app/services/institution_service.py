@@ -83,9 +83,10 @@ def list_institution_flows(days: int = 7, top: int = 5, refresh: bool = False) -
 
 
 def pack_items(items: list[dict]) -> str:
-    """压成 URL 参数：代码|名称|净额(亿)|涨幅"""
+    """压成 URL 参数：代码|名称|净额(亿)|涨幅|概念"""
     return ";".join(
-        f"{item['symbol']}|{item['name']}|{item['net'] / 1e8:.2f}|{item['pct'] if item['pct'] is not None else 0}"
+        f"{item['symbol']}|{item['name']}|{item['net'] / 1e8:.2f}|"
+        f"{item['pct'] if item['pct'] is not None else 0}|{item.get('concept') or ''}"
         for item in items
     )
 

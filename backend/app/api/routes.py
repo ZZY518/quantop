@@ -35,6 +35,7 @@ from app.schemas.domain import (
 )
 from app.services.job_service import cancel_job, create_job
 from app.services.huawei_service import get_huawei_board, list_huawei_boards
+from app.services.concept_tag_service import tags_for
 from app.services.institution_service import list_institution_flows
 from app.services.new_high_service import list_new_highs, resolve_buy_date, resolve_rank_items
 from app.services.qdii_service import get_qdii_detail, list_qdii_funds
@@ -914,6 +915,14 @@ def create_inst_video_job(payload: dict, db: Session = Depends(get_db)):
 
     manual_buy = normalize(payload.get("buy_items"))
     manual_sell = normalize(payload.get("sell_items"))
+
+    # 手工输入常常只写名字，先补代码，再补概念标签
+    from app.services.concept_tag_service import resolve_symbol_by_name
+    from app.services.new_high_service import _symbol_from_token
+
+    for item in [*manual_buy, *manual_sell]:
+        if not item["symbol"]:
+            item["symbol"] = _symbol_from_token(db, item["name"]) or resolve_symbol_by_name(item["name"]) or ""
     if manual_buy or manual_sell:
         buy_items = manual_buy[:20]
         sell_items = manual_sell[:20]
@@ -925,6 +934,12 @@ def create_inst_video_job(payload: dict, db: Session = Depends(get_db)):
         buy_items = data["buy"]
         sell_items = data["sell"]
         as_of = data["as_of"]
+
+    symbols = [item["symbol"] for item in [*buy_items, *sell_items] if item.get("symbol")]
+    tag_map = tags_for(symbols, limit=1) if symbols else {}
+    for item in [*buy_items, *sell_items]:
+        tags = tag_map.get(item.get("symbol") or "") or []
+        item["concept"] = tags[0] if tags else ""
 
     job = create_job(
         db,

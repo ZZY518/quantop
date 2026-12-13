@@ -8,7 +8,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 
-type Item = { symbol: string; name: string; net: number; pct: number };
+type Item = { symbol: string; name: string; net: number; pct: number; concept: string };
 
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 const renderMode = ref(false);
@@ -61,6 +61,7 @@ function parseQuery(): void {
         name: decodeURIComponent(parts[1]),
         net: Number(parts[2]) || 0,
         pct: Number(parts[3] ?? 0) || 0,
+        concept: parts[4] ? decodeURIComponent(parts[4]) : "",
       }));
 
   buyItems = parse(params.get("buy") || "");
@@ -151,6 +152,20 @@ function drawLight(progress: number): void {
       ctx.fillStyle = LIGHT.ink;
       ctx.font = '700 40px "Microsoft YaHei", Arial, sans-serif';
       ctx.fillText(item.name, x + 62, rowTop + 56);
+
+      if (item.concept) {
+        const nameWidth = ctx.measureText(item.name).width;
+        const chipX = x + 62 + nameWidth + 10;
+        ctx.font = '600 20px "Microsoft YaHei", Arial, sans-serif';
+        const chipWidth = ctx.measureText(item.concept).width + 18;
+        if (chipX + chipWidth < x + colWidth - 150) {
+          ctx.fillStyle = "rgba(180, 35, 24, 0.08)";
+          roundRect(ctx, chipX, rowTop + 26, chipWidth, 26, 13);
+          ctx.fill();
+          ctx.fillStyle = accent;
+          ctx.fillText(item.concept, chipX + 9, rowTop + 45);
+        }
+      }
       ctx.fillStyle = LIGHT.sub;
       ctx.font = '500 22px "Microsoft YaHei", Arial, sans-serif';
       ctx.fillText(item.symbol, x + 62, rowTop + 88);
@@ -313,6 +328,24 @@ function drawDark(progress: number): void {
       ctx.fillStyle = DARK.ink;
       ctx.font = `800 ${nameSize}px "Microsoft YaHei", Arial, sans-serif`;
       ctx.fillText(item.name, cardX + 96, centerY + (rowHeight > 100 ? -4 : 10));
+
+      // 名称后的概念标签
+      if (item.concept) {
+        const nameWidth = ctx.measureText(item.name).width;
+        const chipX = cardX + 96 + nameWidth + 14;
+        ctx.font = '600 22px "Microsoft YaHei", Arial, sans-serif';
+        const chipWidth = ctx.measureText(item.concept).width + 22;
+        if (chipX + chipWidth < cardX + cardWidth - 300) {
+          ctx.fillStyle = "rgba(232, 195, 122, 0.14)";
+          roundRect(ctx, chipX, centerY - (rowHeight > 100 ? 34 : 22), chipWidth, 30, 15);
+          ctx.fill();
+          ctx.strokeStyle = "rgba(232, 195, 122, 0.35)";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = DARK.gold;
+          ctx.fillText(item.concept, chipX + 11, centerY - (rowHeight > 100 ? 13 : 1));
+        }
+      }
 
       if (rowHeight > 96) {
         ctx.fillStyle = DARK.sub;
