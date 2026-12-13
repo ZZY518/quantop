@@ -212,6 +212,7 @@ async function generate() {
       {
         symbols: selected.value,
         lookback_trading_days: lookback.value,
+        badge: days.value <= 22 ? "创月新高" : days.value <= 66 ? "创季新高" : "创半年新高",
         video_seconds: seconds.value,
         quality: quality.value,
         theme: theme.value,

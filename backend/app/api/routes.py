@@ -805,6 +805,7 @@ def create_video_jobs_batch(payload: dict, db: Session = Depends(get_db)):
         "stats_pct",
         "end_pct",
         "content_offset",
+        "badge",
     }
     base = {key: value for key, value in payload.items() if key in keep}
     created: list[dict] = []

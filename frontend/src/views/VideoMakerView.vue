@@ -492,6 +492,7 @@ const linePct = ref(75);
 const statsPct = ref(10);
 const endPct = ref(10);
 const contentOffset = ref(0);
+const badge = ref("");
 
 const previewCanvas = ref<HTMLCanvasElement | null>(null);
 const recorderCanvas = ref<HTMLCanvasElement | null>(null);
@@ -837,6 +838,9 @@ function applyRenderQuery() {
   if (typeof query.end_pct === "string") {
     const value = Number(query.end_pct);
     if (Number.isFinite(value)) endPct.value = clamp(value, 5, 30);
+  }
+  if (typeof query.badge === "string") {
+    badge.value = query.badge.slice(0, 12);
   }
   if (typeof query.content_offset === "string") {
     const value = Number(query.content_offset);
@@ -1288,6 +1292,25 @@ function drawHeader(ctx: CanvasRenderingContext2D, metrics: HoldMetrics, theme: 
   ctx.fillStyle = theme.text;
   ctx.font = '700 44px "Microsoft YaHei", Arial, sans-serif';
   ctx.fillText("一直持有到现在，会怎样？", 82, 294);
+
+  // 右上角标签，例如「创月新高」，给自媒体当标题钩子
+  if (badge.value) {
+    const label = badge.value;
+    ctx.font = '800 34px "Microsoft YaHei", Arial, sans-serif';
+    const textWidth = ctx.measureText(label).width;
+    const padX = 20;
+    const boxWidth = textWidth + padX * 2;
+    const boxHeight = 56;
+    const boxX = 1000 - boxWidth;
+    const boxY = 96;
+    ctx.fillStyle = theme.accent;
+    ctx.globalAlpha = 0.22;
+    roundedPath(ctx, boxX, boxY, boxWidth, boxHeight, 28);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = theme.text;
+    ctx.fillText(label, boxX + padX, boxY + 40);
+  }
 }
 
 function getSampledPoints(metrics: HoldMetrics) {

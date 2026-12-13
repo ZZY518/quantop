@@ -57,6 +57,7 @@ def run_new_high_video_task(db: Session, log_id: int, payload: dict) -> dict:
                 "quality": quality,
                 "theme": theme,
                 "source": "new_high",
+                "badge": _badge_for(days),
                 "as_of": as_of,
                 "break_pct": hit.get("break_pct"),
             },
@@ -66,6 +67,16 @@ def run_new_high_video_task(db: Session, log_id: int, payload: dict) -> dict:
 
     _finish(db, log_id, f"{as_of} 新高 {screen['count']} 只，已提交 {len(jobs)} 个视频任务")
     return {"created": len(jobs), "as_of": as_of, "hits": screen["count"], "jobs": jobs}
+
+
+def _badge_for(days: int) -> str:
+    if days <= 22:
+        return "创月新高"
+    if days <= 66:
+        return "创季新高"
+    if days <= 130:
+        return "创半年新高"
+    return f"创{days}日新高"
 
 
 def _symbols_with_jobs_since(db: Session, since: date) -> set[str]:

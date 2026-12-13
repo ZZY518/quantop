@@ -77,6 +77,9 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
         phase_value = payload.get(phase_key)
         if phase_value is not None:
             query_data[phase_key] = phase_value
+    badge_value = payload.get("badge")
+    if badge_value:
+        query_data["badge"] = str(badge_value)[:12]
     offset_value = payload.get("content_offset")
     if offset_value is not None:
         query_data["content_offset"] = offset_value
