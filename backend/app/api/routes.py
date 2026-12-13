@@ -904,6 +904,7 @@ def create_rank_video_job(payload: dict, db: Session = Depends(get_db)):
             "items": items,
             "video_seconds": int(payload.get("video_seconds") or 20),
             "reveal": str(payload.get("reveal") or "countdown"),
+            "style": str(payload.get("style") or "classic"),
             "quality": str(payload.get("quality") or "1080"),
             "theme": str(payload.get("theme") or "dark"),
         },

@@ -107,6 +107,13 @@
           </select>
         </label>
         <label class="field">
+          <span>版式</span>
+          <select v-model="styleMode">
+            <option value="classic">经典深色</option>
+            <option value="paper">研报白纸</option>
+          </select>
+        </label>
+        <label class="field">
           <span>揭晓方式</span>
           <select v-model="reveal">
             <option value="countdown">倒序（第10名→第1名）</option>
@@ -153,6 +160,7 @@ const title = ref("今日创月新高");
 const seconds = ref(20);
 const quality = ref("1080");
 const reveal = ref<"countdown" | "normal">("countdown");
+const styleMode = ref<"classic" | "paper">("classic");
 const loading = ref(false);
 const resolving = ref(false);
 const creating = ref(false);
@@ -231,6 +239,7 @@ async function generate() {
       video_seconds: seconds.value,
       quality: quality.value,
       reveal: reveal.value,
+      style: styleMode.value,
     });
     message.value = `已提交任务 #${result.job_id}（${result.count} 条），到视频页下载。`;
   } catch (err) {

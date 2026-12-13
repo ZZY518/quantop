@@ -43,6 +43,7 @@ let title = "创月新高";
 let asOf = "";
 let seconds = 20;
 let revealMode: "countdown" | "normal" = "countdown";
+let styleMode: "classic" | "paper" = "classic";
 
 const MEDALS = [C.gold, C.silver, C.bronze];
 
@@ -53,6 +54,7 @@ function parseQuery(): void {
   asOf = params.get("as_of") || "";
   seconds = Math.max(5, Math.min(90, Number(params.get("video_seconds") || 20)));
   revealMode = params.get("reveal") === "normal" ? "normal" : "countdown";
+  styleMode = params.get("style") === "paper" ? "paper" : "classic";
   const raw = params.get("items") || "";
   items = raw
     .split(";")
@@ -359,11 +361,189 @@ function drawOutro(ctx: CanvasRenderingContext2D, progress: number): void {
   ctx.globalAlpha = 1;
 }
 
+const PAPER = {
+  bg: "#fbf9f4",
+  ink: "#1c1a17",
+  sub: "#6b6459",
+  line: "#ddd5c7",
+  up: "#c8352b",
+  down: "#1c7a56",
+  gold: "#b8860b",
+};
+
+function drawPaperFrame(ctx: CanvasRenderingContext2D, progress: number): void {
+  // 背景 + 纸纹
+  ctx.fillStyle = PAPER.bg;
+  ctx.fillRect(0, 0, 1080, 1920);
+  ctx.globalAlpha = 0.05;
+  ctx.fillStyle = PAPER.ink;
+  for (let i = 0; i < 320; i += 1) {
+    ctx.fillRect((i * 197.3) % 1080, (i * 421.7) % 1920, 2, 2);
+  }
+  ctx.globalAlpha = 1;
+
+  const headAlpha = easeOut(progress / 0.08);
+  ctx.globalAlpha = headAlpha;
+
+  // 刊头
+  ctx.fillStyle = PAPER.sub;
+  ctx.font = '700 24px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText("Q U A N T O P   新 高 榜", 80, 120);
+  ctx.textAlign = "right";
+  ctx.fillText(asOf, 1000, 120);
+  ctx.textAlign = "left";
+
+  // 标题
+  ctx.fillStyle = PAPER.ink;
+  ctx.font = '800 88px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText(`今日${title}`, 78, 250);
+
+  // 标题下的粗线 + 细线
+  ctx.fillStyle = PAPER.ink;
+  ctx.fillRect(80, 282, 920, 5);
+  ctx.fillStyle = PAPER.line;
+  ctx.fillRect(80, 292, 920, 2);
+
+  ctx.globalAlpha = 1;
+
+  // 倒序揭晓时中间会空着，用超大浅色名次 + 进度行补上
+  if (revealMode === "countdown") {
+    const ratio = Math.min(1, Math.max(0, (progress - 0.1) / revealWindowConst));
+    const shown = Math.min(items.length, Math.floor(ratio * items.length + 0.0001));
+    if (shown > 0 && progress < 0.95) {
+      const currentRank = items.length - shown + 1;
+      ctx.save();
+      ctx.globalAlpha = 0.35;
+      ctx.fillStyle = "#e2d9c8";
+      ctx.font = '800 420px "Microsoft YaHei", Arial, sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText(String(currentRank), 540, 900);
+      ctx.restore();
+
+      ctx.fillStyle = PAPER.sub;
+      ctx.font = '600 26px "Microsoft YaHei", Arial, sans-serif';
+      ctx.fillText(`揭晓中 ${shown} / ${items.length}`, 80, 350);
+      ctx.fillStyle = PAPER.line;
+      ctx.fillRect(300, 340, 700, 4);
+      ctx.fillStyle = PAPER.ink;
+      ctx.fillRect(300, 340, 700 * ratio, 4);
+    }
+  }
+
+  const champion = items[0];
+  const rest = items.slice(1);
+  const rows = Math.max(1, rest.length);
+
+  // 冠军区
+  const champTop = 330;
+  const champHeight = rest.length > 0 ? 300 : 460;
+  const champThreshold = revealMode === "countdown" ? 0.1 + (revealWindowConst * (items.length - 1)) / Math.max(1, items.length) : 0.1;
+  const champAppear = easeOut((progress - champThreshold) / 0.09);
+
+  if (champion && champAppear > 0) {
+    ctx.globalAlpha = champAppear;
+    const accent = champion.pct >= 0 ? PAPER.up : PAPER.down;
+
+    ctx.fillStyle = PAPER.sub;
+    ctx.font = '700 26px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText("N O . 1", 80, champTop + 30);
+
+    ctx.fillStyle = PAPER.ink;
+    ctx.font = '800 74px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText(champion.name, 80, champTop + 118);
+
+    ctx.fillStyle = accent;
+    ctx.font = '800 108px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText(`${champion.pct >= 0 ? "+" : ""}${champion.pct.toFixed(2)}%`, 80, champTop + 232);
+
+    ctx.fillStyle = PAPER.sub;
+    ctx.font = '500 26px "Microsoft YaHei", Arial, sans-serif';
+    const sub = champion.breakPct != null
+      ? `${champion.symbol} · 突破 ${champion.breakPct.toFixed(1)}%`
+      : champion.symbol;
+    ctx.fillText(sub, 80, champTop + 282);
+
+    // 印章
+    ctx.strokeStyle = PAPER.up;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(860, champTop + 150, 124, 124);
+    ctx.fillStyle = PAPER.up;
+    ctx.font = '800 52px "Microsoft YaHei", Arial, sans-serif';
+    ctx.textAlign = "center";
+    ctx.fillText("新", 922, champTop + 214);
+    ctx.fillText("高", 922, champTop + 266);
+    ctx.textAlign = "left";
+    ctx.globalAlpha = 1;
+  }
+
+  // 2 名以后：简洁列表
+  const listTop = champTop + champHeight + 30;
+  const listHeight = 1660 - listTop;
+  const rowHeight = Math.min(112, listHeight / Math.max(1, rows));
+  const maxPct = Math.max(1, ...items.map((item) => Math.abs(item.pct)));
+
+  rest.forEach((item, index) => {
+    const order = revealMode === "countdown" ? rows - 1 - index : index;
+    const threshold = 0.1 + (order / Math.max(1, rest.length)) * revealWindowConst;
+    const appear = easeOut((progress - threshold) / 0.07);
+    if (appear <= 0) return;
+
+    const rowTop = listTop + index * rowHeight;
+    ctx.globalAlpha = appear;
+    ctx.fillStyle = PAPER.line;
+    ctx.fillRect(80, rowTop, 920, 1.5);
+
+    ctx.fillStyle = PAPER.sub;
+    ctx.font = '700 32px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText(String(index + 2).padStart(2, "0"), 80, rowTop + rowHeight * 0.62);
+
+    ctx.fillStyle = PAPER.ink;
+    ctx.font = '700 42px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText(item.name, 160, rowTop + rowHeight * 0.6);
+
+    ctx.fillStyle = PAPER.sub;
+    ctx.font = '500 22px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText(item.breakPct != null ? `突破 ${item.breakPct.toFixed(1)}%` : item.symbol, 160, rowTop + rowHeight * 0.85);
+
+    // 迷你条形
+    const barX = 560;
+    const barW = 180;
+    const barPct = Math.min(1, Math.abs(item.pct) / maxPct);
+    ctx.fillStyle = "rgba(28,26,23,0.08)";
+    ctx.fillRect(barX, rowTop + rowHeight * 0.55, barW, 8);
+    ctx.fillStyle = item.pct >= 0 ? PAPER.up : PAPER.down;
+    ctx.fillRect(barX, rowTop + rowHeight * 0.55, barW * barPct, 8);
+
+    ctx.fillStyle = item.pct >= 0 ? PAPER.up : PAPER.down;
+    ctx.font = '800 44px "Microsoft YaHei", Arial, sans-serif';
+    ctx.textAlign = "right";
+    ctx.fillText(`${item.pct >= 0 ? "+" : ""}${item.pct.toFixed(2)}%`, 1000, rowTop + rowHeight * 0.62);
+    ctx.textAlign = "left";
+    ctx.globalAlpha = 1;
+  });
+
+  // 页脚
+  ctx.fillStyle = PAPER.line;
+  ctx.fillRect(80, 1742, 920, 1.5);
+  ctx.fillStyle = PAPER.sub;
+  ctx.font = '500 24px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText("历史数据不构成投资建议", 80, 1790);
+  ctx.textAlign = "right";
+  ctx.fillText(`共 ${items.length} 只`, 1000, 1790);
+  ctx.textAlign = "left";
+}
+
+const revealWindowConst = 0.74;
+
 function drawFrame(progress: number): void {
   const canvas = canvasEl.value;
   const ctx = canvas?.getContext("2d");
   if (!canvas || !ctx) return;
   ctx.clearRect(0, 0, 1080, 1920);
+  if (styleMode === "paper") {
+    drawPaperFrame(ctx, progress);
+    return;
+  }
   drawBackground(ctx, progress);
   drawHeader(ctx, progress);
   drawRevealProgress(ctx, progress);
