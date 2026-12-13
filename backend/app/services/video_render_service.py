@@ -104,6 +104,7 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
                 "video_seconds": video_seconds,
                 "quality": quality,
                 "theme": theme,
+                "reveal": str(payload.get("reveal") or "countdown"),
                 "items": ";".join(
                     f"{item['symbol']}|{item['name']}|{item['pct']}|{item.get('break_pct') or ''}"
                     for item in payload.get("items") or []

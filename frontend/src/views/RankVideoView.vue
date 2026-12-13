@@ -42,6 +42,7 @@ let items: RankItem[] = [];
 let title = "创月新高";
 let asOf = "";
 let seconds = 20;
+let revealMode: "countdown" | "normal" = "countdown";
 
 const MEDALS = [C.gold, C.silver, C.bronze];
 
@@ -51,6 +52,7 @@ function parseQuery(): void {
   title = params.get("title") || "创月新高";
   asOf = params.get("as_of") || "";
   seconds = Math.max(5, Math.min(90, Number(params.get("video_seconds") || 20)));
+  revealMode = params.get("reveal") === "normal" ? "normal" : "countdown";
   const raw = params.get("items") || "";
   items = raw
     .split(";")
@@ -84,7 +86,7 @@ function easeOut(t: number): number {
   return 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
 }
 
-function drawBackground(ctx: CanvasRenderingContext2D): void {
+function drawBackground(ctx: CanvasRenderingContext2D, progress: number): void {
   const gradient = ctx.createLinearGradient(0, 0, 0, 1920);
   gradient.addColorStop(0, C.bgTop);
   gradient.addColorStop(0.5, C.bgMid);
@@ -115,6 +117,20 @@ function drawBackground(ctx: CanvasRenderingContext2D): void {
     ctx.lineTo(1080, y);
     ctx.stroke();
   }
+
+  // 缓慢漂移的色块，让静态画面有一点呼吸
+  const drift = (progress: number) => progress * Math.PI * 2;
+  const blobs = [
+    { x: 260 + Math.sin(drift(progress)) * 90, y: 520 + Math.cos(drift(progress)) * 60, r: 420, color: "rgba(56, 122, 210, 0.10)" },
+    { x: 860 + Math.cos(drift(progress) * 0.8) * 70, y: 1280 + Math.sin(drift(progress) * 0.8) * 80, r: 380, color: "rgba(247, 201, 72, 0.07)" },
+  ];
+  blobs.forEach((blob) => {
+    const spot = ctx.createRadialGradient(blob.x, blob.y, 10, blob.x, blob.y, blob.r);
+    spot.addColorStop(0, blob.color);
+    spot.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = spot;
+    ctx.fillRect(blob.x - blob.r, blob.y - blob.r, blob.r * 2, blob.r * 2);
+  });
 
   // 底部渐隐
   const bottom = ctx.createLinearGradient(0, 1500, 0, 1920);
@@ -151,8 +167,50 @@ function drawHeader(ctx: CanvasRenderingContext2D, progress: number): void {
   ctx.globalAlpha = 1;
 }
 
+function drawRevealProgress(ctx: CanvasRenderingContext2D, progress: number): void {
+  // 倒序揭晓时上半屏是空的，这里放一条进度提示，既补空又给观众预期
+  const revealStart = 0.1;
+  const revealWindow = 0.74;
+  const ratio = Math.min(1, Math.max(0, (progress - revealStart) / revealWindow));
+  const shown = Math.min(items.length, Math.floor(ratio * items.length + 0.0001));
+  if (progress < revealStart || progress > revealStart + revealWindow + 0.12) return;
+
+  // 空白区域放一个巨大的半透明名次数字，揭晓到第几名就显示几
+  if (revealMode === "countdown" && shown > 0) {
+    const currentRank = items.length - shown + 1;
+    ctx.save();
+    ctx.globalAlpha = 0.08;
+    ctx.fillStyle = C.gold;
+    ctx.font = '800 460px "Microsoft YaHei", Arial, sans-serif';
+    ctx.textAlign = "center";
+    ctx.fillText(String(currentRank), 540, 900);
+    ctx.restore();
+  }
+
+  ctx.globalAlpha = Math.min(1, (progress - revealStart) / 0.05);
+  ctx.fillStyle = C.muted;
+  ctx.font = '600 26px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText(`揭晓中 ${shown} / ${items.length}`, 80, 352);
+
+  const barX = 260;
+  const barWidth = 740;
+  ctx.fillStyle = "rgba(255,255,255,0.08)";
+  roundRect(ctx, barX, 338, barWidth, 8, 4);
+  ctx.fill();
+  const filled = barWidth * ratio;
+  if (filled > 2) {
+    const grad = ctx.createLinearGradient(barX, 0, barX + filled, 0);
+    grad.addColorStop(0, "rgba(247, 201, 72, 0.35)");
+    grad.addColorStop(1, C.gold);
+    ctx.fillStyle = grad;
+    roundRect(ctx, barX, 338, filled, 8, 4);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
 function drawRows(ctx: CanvasRenderingContext2D, progress: number): void {
-  const listTop = 380;
+  const listTop = 400;
   const listHeight = 1230;
   const rows = Math.max(1, items.length);
   const gap = Math.min(18, (listHeight / rows) * 0.14);
@@ -165,27 +223,49 @@ function drawRows(ctx: CanvasRenderingContext2D, progress: number): void {
   const revealWindow = 0.74;
 
   items.forEach((item, index) => {
-    const threshold = revealStart + (index / rows) * revealWindow;
+    // 倒序揭晓：第 10 名先出现，第 1 名压轴
+    const order = revealMode === "countdown" ? rows - 1 - index : index;
+    const threshold = revealStart + (order / rows) * revealWindow;
     const raw = (progress - threshold) / 0.07;
     const appear = easeOut(raw);
     if (appear <= 0) return;
+    // 刚出现的那一下给个高亮闪光
+    const age = Math.max(0, progress - threshold);
+    const flash = Math.max(0, 1 - age / 0.05);
 
     const rowTop = listTop + index * (rowHeight + gap);
+    const centerY = rowTop + rowHeight / 2;
     const slide = (1 - appear) * 60;
     const isTop3 = index < 3;
     const accent = item.pct >= 0 ? C.up : C.down;
 
+    const isChampion = index === 0 && revealMode === "countdown";
+    const championPop = isChampion ? 1 + 0.02 * Math.max(0, 1 - age / 0.08) : 1;
+
     ctx.save();
     ctx.globalAlpha = appear;
-    ctx.translate(slide, 0);
+    ctx.translate(slide, centerY);
+    ctx.scale(championPop, championPop);
+    ctx.translate(0, -centerY);
 
     // 卡片
     ctx.fillStyle = C.card;
     roundRect(ctx, cardX, rowTop, cardWidth, rowHeight, 26);
     ctx.fill();
-    ctx.strokeStyle = isTop3 ? `${MEDALS[index]}55` : C.cardEdge;
+    const edgeColor = flash > 0 ? `rgba(255,255,255,${0.18 * flash})` : isTop3 ? `${MEDALS[index]}55` : C.cardEdge;
+    ctx.strokeStyle = edgeColor;
     ctx.lineWidth = isTop3 ? 2.5 : 1.6;
     ctx.stroke();
+    if (flash > 0) {
+      ctx.save();
+      ctx.globalAlpha = flash * 0.5;
+      ctx.strokeStyle = isTop3 ? MEDALS[index] : "#7fb3ff";
+      ctx.lineWidth = 2.5;
+      roundRect(ctx, cardX - 3, rowTop - 3, cardWidth + 6, rowHeight + 6, 28);
+      ctx.stroke();
+      ctx.restore();
+      ctx.globalAlpha = appear;
+    }
 
     // 左侧强调条
     ctx.fillStyle = isTop3 ? MEDALS[index] : accent;
@@ -196,7 +276,6 @@ function drawRows(ctx: CanvasRenderingContext2D, progress: number): void {
 
     // 名次
     const badgeX = cardX + 54;
-    const centerY = rowTop + rowHeight / 2;
     ctx.fillStyle = isTop3 ? MEDALS[index] : "rgba(120, 150, 190, 0.35)";
     ctx.beginPath();
     ctx.arc(badgeX, centerY, 27, 0, Math.PI * 2);
@@ -285,8 +364,9 @@ function drawFrame(progress: number): void {
   const ctx = canvas?.getContext("2d");
   if (!canvas || !ctx) return;
   ctx.clearRect(0, 0, 1080, 1920);
-  drawBackground(ctx);
+  drawBackground(ctx, progress);
   drawHeader(ctx, progress);
+  drawRevealProgress(ctx, progress);
   drawRows(ctx, progress);
   drawOutro(ctx, progress);
 }
