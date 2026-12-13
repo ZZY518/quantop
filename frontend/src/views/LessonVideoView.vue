@@ -36,10 +36,11 @@
           <div class="scene-head">
             <span class="scene-no">{{ String(index + 1).padStart(2, "0") }}</span>
             <input v-model.trim="scene.title" class="scene-title" placeholder="这一段的标题" maxlength="24" />
-            <label class="scene-chart">
-              <input type="checkbox" :checked="scene.chart === 'macd'" @change="toggleChart(index)" />
-              <span>MACD 示意图</span>
-            </label>
+            <select v-model="scene.chart" class="scene-chart-select">
+              <option value="">无配图</option>
+              <option value="kline">K线 + MACD</option>
+              <option value="macd">MACD 示意</option>
+            </select>
             <div class="scene-ops">
               <button class="ghost" :disabled="index === 0" @click="move(index, -1)">↑</button>
               <button class="ghost" :disabled="index === scenes.length - 1" @click="move(index, 1)">↓</button>
@@ -86,25 +87,25 @@ const MACD_TEMPLATE: Scene[] = [
     title: "MACD 到底是什么",
     text: "它不是价格，而是两条均线的距离\n快线 DIF = 12 日均线 − 26 日均线\n距离越大，趋势越强；距离收敛，趋势在减弱",
     points: "MACD = 均线之间的距离",
-    chart: "",
+    chart: "kline",
   },
   {
     title: "三根东西：DIF、DEA、柱子",
     text: "DIF 反应最近的快慢差\nDEA 是 DIF 再平滑一次，反应更慢\n柱子 = (DIF − DEA) × 2，代表当下动能",
     points: "柱子翻红，动能转多",
-    chart: "macd",
+    chart: "kline",
   },
   {
     title: "金叉：柱子由绿转红",
     text: "DIF 从下往上穿过 DEA\n柱子由绿翻红，说明短期在加速\n零轴之上的金叉，可信度最高",
     points: "金叉只是加速，不是买点保证",
-    chart: "macd",
+    chart: "kline",
   },
   {
     title: "死叉：柱子由红转绿",
     text: "DIF 从上往下穿过 DEA\n动能衰减，价格往往还在涨\n这是降仓信号，不是清仓命令",
     points: "死叉先减仓，别一把梭",
-    chart: "macd",
+    chart: "kline",
   },
   {
     title: "零轴：位置比信号重要",
@@ -116,7 +117,7 @@ const MACD_TEMPLATE: Scene[] = [
     title: "背离：最值钱的用法",
     text: "股价创新高，MACD 没创新高 → 顶背离\n股价创新低，MACD 没创新低 → 底背离\n背离出现，说明原有趋势在衰竭",
     points: "背离是预警，不是立即反转",
-    chart: "macd",
+    chart: "kline",
   },
   {
     title: "优点：为什么它流行",
@@ -168,10 +169,7 @@ function move(index: number, delta: number) {
   scenes.value.splice(target, 0, item);
 }
 
-function toggleChart(index: number) {
-  const scene = scenes.value[index];
-  scene.chart = scene.chart === "macd" ? "" : "macd";
-}
+
 
 async function loadMusic() {
   try {
@@ -254,13 +252,13 @@ onMounted(() => {
   font-weight: 600;
 }
 
-.scene-chart {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: #667085;
+.scene-chart-select {
+  border: 1px solid #e4e9ef;
+  border-radius: 8px;
+  padding: 6px 8px;
   font-size: 13px;
-  white-space: nowrap;
+  color: #475467;
+  background: #fff;
 }
 
 .scene-ops {

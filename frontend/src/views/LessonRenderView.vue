@@ -206,6 +206,185 @@ function drawMacd(ctx: CanvasRenderingContext2D, x: number, y: number, w: number
   ctx.textAlign = "left";
 }
 
+/** 生成一段有趋势的合成行情，用于画 K 线示意 */
+function makeSeries(n = 90): { open: number; high: number; low: number; close: number }[] {
+  const bars: { open: number; high: number; low: number; close: number }[] = [];
+  let price = 100;
+  for (let i = 0; i < n; i += 1) {
+    const phase = Math.floor(i / 26) % 2 === 0 ? 1 : -1;
+    const drift = phase * 0.28 + Math.sin(i / 6) * 0.35;
+    const open = price;
+    const close = open + drift;
+    const high = Math.max(open, close) + 0.35 + Math.abs(Math.sin(i * 1.7)) * 0.5;
+    const low = Math.min(open, close) - 0.35 - Math.abs(Math.cos(i * 1.3)) * 0.5;
+    bars.push({ open, high, low, close });
+    price = close;
+  }
+  return bars;
+}
+
+function drawKlinePanel(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  progress: number,
+): void {
+  ctx.fillStyle = C.panel;
+  roundRect(ctx, x, y, w, h, 22);
+  ctx.fill();
+  ctx.strokeStyle = C.line;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const bars = makeSeries(90);
+  const padX = 38;
+  const innerX = x + padX;
+  const innerW = w - padX * 2;
+  const priceTop = y + 30;
+  const priceH = h * 0.6;
+  const macdTop = priceTop + priceH + 18;
+  const macdH = h - (priceH + 60) - 40;
+
+  // 价格区间
+  const highs = bars.map((b) => b.high);
+  const lows = bars.map((b) => b.low);
+  const maxP = Math.max(...highs);
+  const minP = Math.min(...lows);
+  const scaleY = (value: number) => priceTop + priceH - ((value - minP) / (maxP - minP)) * priceH;
+
+  const step = innerW / bars.length;
+  const shown = Math.max(2, Math.floor(bars.length * Math.min(1, progress)));
+
+  // 网格
+  ctx.strokeStyle = "rgba(140,170,210,0.10)";
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 3; i += 1) {
+    const gy = priceTop + (priceH / 3) * i;
+    ctx.beginPath();
+    ctx.moveTo(innerX, gy);
+    ctx.lineTo(innerX + innerW, gy);
+    ctx.stroke();
+  }
+
+  // K 线
+  bars.slice(0, shown).forEach((bar, index) => {
+    const cx = innerX + index * step + step / 2;
+    const up = bar.close >= bar.open;
+    ctx.strokeStyle = up ? "rgba(255,107,94,0.9)" : "rgba(61,220,151,0.9)";
+    ctx.fillStyle = up ? "rgba(255,107,94,0.9)" : "rgba(61,220,151,0.9)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx, scaleY(bar.high));
+    ctx.lineTo(cx, scaleY(bar.low));
+    ctx.stroke();
+    const bodyTop = scaleY(Math.max(bar.open, bar.close));
+    const bodyH = Math.max(1.5, Math.abs(scaleY(bar.open) - scaleY(bar.close)));
+    ctx.fillRect(cx - Math.max(2, step * 0.32), bodyTop, Math.max(3, step * 0.64), bodyH);
+  });
+
+  // 均线
+  const ma = (period: number) =>
+    bars.map((_, index) => {
+      const start = Math.max(0, index - period + 1);
+      const slice = bars.slice(start, index + 1);
+      return slice.reduce((sum, bar) => sum + bar.close, 0) / slice.length;
+    });
+  const drawMa = (data: number[], color: string, width: number) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    for (let i = 0; i < shown; i += 1) {
+      const px = innerX + i * step + step / 2;
+      const py = scaleY(data[i]);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  };
+  drawMa(ma(5), "rgba(219,230,245,0.75)", 2);
+  drawMa(ma(20), "rgba(232,195,122,0.85)", 2);
+
+  // MACD 副图
+  const ema = (period: number) => {
+    const k = 2 / (period + 1);
+    const out: number[] = [];
+    bars.forEach((bar, index) => {
+      out.push(index === 0 ? bar.close : bar.close * k + out[index - 1] * (1 - k));
+    });
+    return out;
+  };
+  const ema12 = ema(12);
+  const ema26 = ema(26);
+  const dif = bars.map((bar, i) => ema12[i] - ema26[i]);
+  const dea: number[] = [];
+  const k9 = 2 / 10;
+  dif.forEach((value, index) => {
+    dea.push(index === 0 ? value : value * k9 + dea[index - 1] * (1 - k9));
+  });
+  const hist = dif.map((value, i) => (value - dea[i]) * 2);
+  const maxAbs = Math.max(...hist.map((v) => Math.abs(v)), 0.05);
+  const zeroY = macdTop + macdH * 0.52;
+
+  ctx.strokeStyle = "rgba(140,170,210,0.16)";
+  ctx.beginPath();
+  ctx.moveTo(innerX, zeroY);
+  ctx.lineTo(innerX + innerW, zeroY);
+  ctx.stroke();
+
+  for (let i = 0; i < shown; i += 1) {
+    const barH = (hist[i] / maxAbs) * (macdH * 0.45);
+    ctx.fillStyle = hist[i] >= 0 ? "rgba(255,107,94,0.75)" : "rgba(61,220,151,0.75)";
+    ctx.fillRect(innerX + i * step, zeroY - Math.max(0, barH), Math.max(2, step - 1.5), Math.abs(barH));
+  }
+
+  const dScale = (macdH * 0.4) / Math.max(...dif.map((v) => Math.abs(v)), 0.2);
+  const drawMacdLine = (data: number[], color: string) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < shown; i += 1) {
+      const px = innerX + i * step + step / 2;
+      const py = zeroY - data[i] * dScale;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  };
+  drawMacdLine(dif, "#dbe6f5");
+  drawMacdLine(dea, C.gold);
+
+  // 金叉死叉连线：K 线处也标一个点，方便对照
+  for (let i = 1; i < shown; i += 1) {
+    const crossed = (dif[i - 1] - dea[i - 1]) * (dif[i] - dea[i]) < 0;
+    if (!crossed) continue;
+    const golden = dif[i] > dea[i];
+    const cx = innerX + i * step + step / 2;
+    ctx.fillStyle = golden ? C.up : C.down;
+    ctx.beginPath();
+    ctx.arc(cx, zeroY - dif[i] * dScale, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.arc(cx, scaleY(bars[i].close), 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // 图例
+  ctx.font = '500 20px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillStyle = "rgba(219,230,245,0.8)";
+  ctx.fillText("MA5", innerX, y + h - 22);
+  ctx.fillStyle = C.gold;
+  ctx.fillText("MA20", innerX + 62, y + h - 22);
+  ctx.fillStyle = C.sub;
+  ctx.fillText("下方为 MACD 副图", innerX + 150, y + h - 22);
+  ctx.textAlign = "right";
+  ctx.fillText("示意", innerX + innerW, y + h - 22);
+  ctx.textAlign = "left";
+}
+
 function header(ctx: CanvasRenderingContext2D, pageLabel: string, progressRatio: number): void {
   ctx.fillStyle = C.faint;
   ctx.font = '600 25px "Microsoft YaHei", Arial, sans-serif';
@@ -248,29 +427,86 @@ function footer(ctx: CanvasRenderingContext2D): void {
 function drawCover(ctx: CanvasRenderingContext2D, local: number): void {
   const appear = easeOut(local / 0.25);
   ctx.globalAlpha = appear;
+
+  // 背景：一条淡淡的 K 线带，别抢标题
+  const bars = makeSeries(60);
+  const highs = bars.map((b) => b.high);
+  const lows = bars.map((b) => b.low);
+  const maxP = Math.max(...highs);
+  const minP = Math.min(...lows);
+  const areaX = 60;
+  const areaW = 960;
+  const areaTop = 1120;
+  const areaH = 420;
+  const step = areaW / bars.length;
+  const scaleY = (value: number) => areaTop + areaH - ((value - minP) / (maxP - minP)) * areaH;
+  ctx.globalAlpha = appear * 0.3;
+  bars.forEach((bar, index) => {
+    const cx = areaX + index * step + step / 2;
+    const up = bar.close >= bar.open;
+    ctx.strokeStyle = up ? "rgba(255,107,94,0.6)" : "rgba(61,220,151,0.6)";
+    ctx.fillStyle = up ? "rgba(255,107,94,0.5)" : "rgba(61,220,151,0.5)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx, scaleY(bar.high));
+    ctx.lineTo(cx, scaleY(bar.low));
+    ctx.stroke();
+    ctx.fillRect(cx - 2.5, scaleY(Math.max(bar.open, bar.close)), 5, Math.max(1.5, Math.abs(scaleY(bar.open) - scaleY(bar.close))));
+  });
+  ctx.globalAlpha = appear;
+
+  // 标题区：字号自适应，最多两行
+  let titleSize = 92;
+  let titleLines: string[] = [];
+  // 优先排成一行，实在放不下才允许两行
+  while (titleSize >= 60) {
+    ctx.font = `800 ${titleSize}px "Microsoft YaHei", Arial, sans-serif`;
+    titleLines = wrapText(ctx, title, 900);
+    if (titleLines.length === 1) break;
+    titleSize -= 4;
+  }
+
+  const blockTop = 520;
   ctx.fillStyle = C.gold;
   ctx.font = '700 27px "Microsoft YaHei", Arial, sans-serif';
-  ctx.fillText("Q U A N T O P   ·   教 学", 78, 700);
+  ctx.fillText("Q U A N T O P   ·   教 学", 78, blockTop - 96);
 
   ctx.fillStyle = C.ink;
-  ctx.font = '800 96px "Microsoft YaHei", Arial, sans-serif';
-  const lines = wrapText(ctx, title, 900);
-  lines.slice(0, 3).forEach((line, index) => {
-    ctx.fillText(line, 76, 830 + index * 116);
+  ctx.font = `800 ${titleSize}px "Microsoft YaHei", Arial, sans-serif`;
+  titleLines.slice(0, 2).forEach((line, index) => {
+    ctx.fillText(line, 76, blockTop + index * (titleSize + 16));
   });
 
+  const ruleY = blockTop + titleLines.slice(0, 2).length * (titleSize + 16) - 20;
   ctx.fillStyle = C.gold;
-  ctx.fillRect(78, 830 + lines.slice(0, 3).length * 116, 120, 5);
+  ctx.fillRect(78, ruleY, 120, 5);
 
   if (subtitle) {
     ctx.fillStyle = C.sub;
     ctx.font = '500 34px "Microsoft YaHei", Arial, sans-serif';
-    ctx.fillText(subtitle, 78, 830 + lines.slice(0, 3).length * 116 + 70);
+    ctx.fillText(subtitle, 78, ruleY + 76);
   }
 
+  // 底部信息
   ctx.fillStyle = C.faint;
-  ctx.font = '500 27px "Microsoft YaHei", Arial, sans-serif';
+  ctx.font = '500 26px "Microsoft YaHei", Arial, sans-serif';
   ctx.fillText(`共 ${scenes.length} 段 · 约 ${Math.round(seconds)} 秒`, 78, 1740);
+
+  const chips = ["概念", "用法", "优缺点", "误区"];
+  let chipX = 78;
+  chips.forEach((chip) => {
+    ctx.font = '600 24px "Microsoft YaHei", Arial, sans-serif';
+    const chipW = ctx.measureText(chip).width + 34;
+    ctx.fillStyle = "rgba(232, 195, 122, 0.12)";
+    roundRect(ctx, chipX, 1640, chipW, 46, 23);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(232, 195, 122, 0.3)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = C.gold;
+    ctx.fillText(chip, chipX + 17, 1671);
+    chipX += chipW + 12;
+  });
   ctx.globalAlpha = 1;
 }
 
@@ -324,7 +560,7 @@ function drawScenePage(ctx: CanvasRenderingContext2D, scene: Scene, index: numbe
   ctx.fillRect(78, titleBottom - 34, 96, 5);
 
   // 正文
-  const hasChart = scene.chart === "macd";
+  const hasChart = scene.chart === "macd" || scene.chart === "kline";
   const maxTextHeight = hasChart ? 430 : 900;
   let fontSize = 40;
   let lineHeight = hasChart ? 70 : 92;
@@ -398,9 +634,10 @@ function drawScenePage(ctx: CanvasRenderingContext2D, scene: Scene, index: numbe
   if (hasChart) {
     const chartProgress = Math.min(1, Math.max(0, (local - 0.14) / 0.4));
     if (chartProgress > 0) {
-      const chartY = Math.min(1220, Math.max(cursor + 46, 730));
+      const chartY = Math.min(1180, Math.max(cursor + 40, 700));
       ctx.globalAlpha = alpha * easeOut(chartProgress * 2.5);
-      drawMacd(ctx, 76, chartY, 928, 470, chartProgress);
+      if (scene.chart === "kline") drawKlinePanel(ctx, 76, chartY, 928, 560, chartProgress);
+      else drawMacd(ctx, 76, chartY, 928, 470, chartProgress);
       ctx.globalAlpha = alpha;
     }
   }
