@@ -25,6 +25,11 @@
           <button :class="{ secondary: basis !== 'close' }" @click="setBasis('close')">收盘口径</button>
           <button :class="{ secondary: basis !== 'high' }" @click="setBasis('high')">最高价口径</button>
         </div>
+        <div class="segmented">
+          <button v-for="option in sortOptions" :key="option.value" :class="{ secondary: sort !== option.value }" @click="setSort(option.value)">
+            {{ option.label }}
+          </button>
+        </div>
       </div>
       <p class="muted hint">
         收盘口径：最新收盘价高于前 {{ days }} 个交易日的最高收盘价（更严）；最高价口径：盘中最高价突破前
@@ -114,7 +119,10 @@
           </select>
         </label>
         <button @click="generate" :disabled="creating || selected.length === 0">
-          {{ creating ? "提交中" : `生成选中视频（${selected.length}）` }}
+          {{ creating ? "提交中" : `生成个股视频（${selected.length}）` }}
+        </button>
+        <button class="secondary" @click="generateRank" :disabled="creating || hits.length === 0">
+          生成榜单视频
         </button>
       </div>
       <p class="muted" v-if="message">{{ message }}</p>
@@ -155,6 +163,12 @@ type NewHighResult = {
 const dayOptions = [20, 60, 120];
 const days = ref(20);
 const basis = ref<"close" | "high">("close");
+const sortOptions = [
+  { value: "pct", label: "按涨幅" },
+  { value: "amount", label: "按成交额" },
+  { value: "break", label: "按突破幅度" },
+] as const;
+const sort = ref<"pct" | "amount" | "break">("pct");
 const data = ref<NewHighResult | null>(null);
 const loading = ref(true);
 const error = ref("");
@@ -176,6 +190,12 @@ function setDays(value: number) {
   load();
 }
 
+function setSort(value: "pct" | "amount" | "break") {
+  if (sort.value === value) return;
+  sort.value = value;
+  load();
+}
+
 function setBasis(value: "close" | "high") {
   if (basis.value === value) return;
   basis.value = value;
@@ -191,13 +211,37 @@ async function load() {
   error.value = "";
   try {
     data.value = await apiGet<NewHighResult>(
-      `/market/new-highs?days=${days.value}&basis=${basis.value}&limit=100`,
+      `/market/new-highs?days=${days.value}&basis=${basis.value}&sort=${sort.value}&limit=100`,
     );
     selected.value = selected.value.filter((symbol) => hits.value.some((row) => row.symbol === symbol));
   } catch (err) {
     error.value = err instanceof Error ? err.message : "加载新高列表失败";
   } finally {
     loading.value = false;
+  }
+}
+
+async function generateRank() {
+  creating.value = true;
+  error.value = "";
+  message.value = "";
+  try {
+    const result = await apiPost<{ job_id: number; count: number }>("/video/rank-job", {
+      days: days.value,
+      basis: basis.value,
+      sort: "pct",
+      limit: Math.min(10, hits.value.length || 10),
+      video_seconds: seconds.value,
+      quality: quality.value,
+      theme: theme.value,
+      title: days.value <= 22 ? "创月新高" : days.value <= 66 ? "创季新高" : "创半年新高",
+    });
+    lastJobs.value = [];
+    message.value = `榜单视频已提交（任务 #${result.job_id}，${result.count} 只），到视频页下载。`;
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : "提交榜单视频失败";
+  } finally {
+    creating.value = false;
   }
 }
 

@@ -7,6 +7,7 @@ import FactorsView from "@/views/FactorsView.vue";
 import SyncView from "@/views/SyncView.vue";
 import SchedulerView from "@/views/SchedulerView.vue";
 import VideoMakerView from "@/views/VideoMakerView.vue";
+import RankVideoView from "@/views/RankVideoView.vue";
 import UsSectorsView from "@/views/UsSectorsView.vue";
 import UsConceptsView from "@/views/UsConceptsView.vue";
 import QdiiView from "@/views/QdiiView.vue";
@@ -29,6 +30,7 @@ const router = createRouter({
     { path: "/sync", component: SyncView },
     { path: "/scheduler", component: SchedulerView },
     { path: "/video", component: VideoMakerView },
+    { path: "/rank-video", component: RankVideoView },
   ],
 });
 

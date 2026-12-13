@@ -780,9 +780,10 @@ def get_new_highs(
     basis: str = Query(default="close", pattern="^(close|high)$"),
     limit: int = Query(default=50, ge=1, le=200),
     min_amount: float = Query(default=0.0, ge=0),
+    sort: str = Query(default="amount", pattern="^(amount|pct|break)$"),
     db: Session = Depends(get_db),
 ):
-    return list_new_highs(db, days=days, basis=basis, limit=limit, min_amount=min_amount)
+    return list_new_highs(db, days=days, basis=basis, limit=limit, min_amount=min_amount, sort=sort)
 
 
 @router.post("/video/jobs/batch")
@@ -820,6 +821,43 @@ def create_video_jobs_batch(payload: dict, db: Session = Depends(get_db)):
         created.append({"id": job.id, "symbol": symbol, "buy_date": str(buy_date)})
     context={"count": len(created), "jobs": created}
     return context
+
+
+@router.post("/video/rank-job")
+def create_rank_video_job(payload: dict, db: Session = Depends(get_db)):
+    days = int(payload.get("days") or 20)
+    basis = str(payload.get("basis") or "close")
+    limit = max(3, min(20, int(payload.get("limit") or 10)))
+    sort = str(payload.get("sort") or "pct")
+    screen = list_new_highs(db, days=days, basis=basis, limit=limit, sort=sort)
+    if not screen["hits"]:
+        raise HTTPException(status_code=400, detail="当天没有符合条件的新高股")
+
+    items = [
+        {
+            "symbol": hit["symbol"],
+            "name": hit.get("name") or hit["symbol"],
+            "pct": hit.get("pct_chg") or 0.0,
+            "close": hit.get("close"),
+            "break_pct": hit.get("break_pct"),
+        }
+        for hit in screen["hits"][:limit]
+    ]
+    title = str(payload.get("title") or ("创月新高" if days <= 22 else f"创{days}日新高"))
+    job = create_job(
+        db,
+        "render_video",
+        {
+            "kind": "ranking",
+            "title": title,
+            "as_of": screen["as_of"],
+            "items": items,
+            "video_seconds": int(payload.get("video_seconds") or 20),
+            "quality": str(payload.get("quality") or "1080"),
+            "theme": str(payload.get("theme") or "dark"),
+        },
+    )
+    return {"job_id": job.id, "count": len(items), "as_of": screen["as_of"]}
 
 
 @router.get("/market/us-sectors")

@@ -16,6 +16,7 @@ def list_new_highs(
     basis: str = "close",
     limit: int = 50,
     min_amount: float = 0.0,
+    sort: str = "amount",
 ) -> dict:
     """筛出「创 N 日新高」的股票。
 
@@ -98,12 +99,18 @@ def list_new_highs(
         for hit in hits:
             hit["name"] = names.get(hit["symbol"]) or hit["symbol"]
 
-    hits.sort(key=lambda item: item["amount"], reverse=True)
+    sorters = {
+        "amount": lambda item: item["amount"],
+        "pct": lambda item: item.get("pct_chg") or -999,
+        "break": lambda item: item.get("break_pct") or -999,
+    }
+    hits.sort(key=sorters.get(sort, sorters["amount"]), reverse=True)
     limited = hits[: max(1, min(200, limit))]
     return {
         "as_of": latest.isoformat(),
         "days": days,
         "basis": basis,
+        "sort": sort,
         "universe": len(bars_by_symbol),
         "count": len(hits),
         "hits": limited,

@@ -32,6 +32,7 @@ def _update_progress(db: Session, job_id: int, done: int, total: int, message: s
 
 
 def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
+    kind = str(payload.get("kind") or "stock")
     symbol = str(payload.get("symbol") or "").strip()
     buy_date = str(payload.get("buy_date") or "").strip()
     video_seconds = max(5, min(120, int(payload.get("video_seconds") or 30)))
@@ -40,7 +41,11 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
     initial_capital = int(payload.get("initial_capital") or 1000000)
     price_mode = str(payload.get("price_mode") or "close")
 
-    if not symbol or not buy_date:
+    if kind == "ranking":
+        items = payload.get("items") or []
+        if not items:
+            raise ValueError("ranking payload requires items")
+    elif not symbol or not buy_date:
         raise ValueError("render_video payload requires symbol and buy_date")
     if quality not in {"1080", "2k", "4k"}:
         raise ValueError(f"unsupported video quality: {quality}")
@@ -63,28 +68,46 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
             raise RuntimeError("ffmpeg is not installed or not on PATH") from exc
 
     frontend_url = os.getenv("QUANTOP_FRONTEND_URL", DEFAULT_FRONTEND_URL).rstrip("/")
-    query_data = {
-        "render": "1",
-        "symbol": symbol,
-        "buy_date": buy_date,
-        "video_seconds": video_seconds,
-        "quality": quality,
-        "theme": theme,
-        "initial_capital": initial_capital,
-        "price_mode": price_mode,
-    }
-    for phase_key in ("intro_pct", "line_pct", "stats_pct", "end_pct"):
-        phase_value = payload.get(phase_key)
-        if phase_value is not None:
-            query_data[phase_key] = phase_value
-    badge_value = payload.get("badge")
-    if badge_value:
-        query_data["badge"] = str(badge_value)[:12]
-    offset_value = payload.get("content_offset")
-    if offset_value is not None:
-        query_data["content_offset"] = offset_value
-    query = urlencode(query_data)
-    page_url = f"{frontend_url}/video?{query}"
+    if kind == "ranking":
+        page = "/rank-video"
+        query = urlencode(
+            {
+                "render": "1",
+                "kind": "ranking",
+                "title": str(payload.get("title") or "创新高"),
+                "as_of": str(payload.get("as_of") or ""),
+                "video_seconds": video_seconds,
+                "quality": quality,
+                "theme": theme,
+                "items": ";".join(
+                    f"{item['symbol']}|{item['name']}|{item['pct']}" for item in payload.get("items") or []
+                ),
+            }
+        )
+    else:
+        page = "/video"
+        query_data = {
+            "render": "1",
+            "symbol": symbol,
+            "buy_date": buy_date,
+            "video_seconds": video_seconds,
+            "quality": quality,
+            "theme": theme,
+            "initial_capital": initial_capital,
+            "price_mode": price_mode,
+        }
+        for phase_key in ("intro_pct", "line_pct", "stats_pct", "end_pct"):
+            phase_value = payload.get(phase_key)
+            if phase_value is not None:
+                query_data[phase_key] = phase_value
+        badge_value = payload.get("badge")
+        if badge_value:
+            query_data["badge"] = str(badge_value)[:12]
+        offset_value = payload.get("content_offset")
+        if offset_value is not None:
+            query_data["content_offset"] = offset_value
+        query = urlencode(query_data)
+    page_url = f"{frontend_url}{page}?{query}"
 
     VIDEO_ROOT.mkdir(parents=True, exist_ok=True)
     job_dir = VIDEO_ROOT / f"job-{job_id}"
