@@ -18,6 +18,7 @@
       <RouterLink to="/us-concepts">美股概念</RouterLink>
       <RouterLink to="/qdii">QDII基金</RouterLink>
       <RouterLink to="/huawei">华为算力</RouterLink>
+      <RouterLink to="/new-highs">新高选股</RouterLink>
       <RouterLink to="/video">视频</RouterLink>
       <RouterLink to="/sync">同步</RouterLink>
       <RouterLink to="/scheduler">定时任务</RouterLink>

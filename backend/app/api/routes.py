@@ -35,6 +35,7 @@ from app.schemas.domain import (
 )
 from app.services.job_service import cancel_job, create_job
 from app.services.huawei_service import get_huawei_board, list_huawei_boards
+from app.services.new_high_service import list_new_highs, resolve_buy_date
 from app.services.qdii_service import get_qdii_detail, list_qdii_funds
 from app.services.query_service import (
     get_asset,
@@ -756,6 +757,53 @@ def get_us_concepts(refresh: bool = False):
         return list_us_concepts(force=refresh)
     except DataSourceUnavailable as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/market/new-highs")
+def get_new_highs(
+    days: int = Query(default=20, ge=2, le=250),
+    basis: str = Query(default="close", pattern="^(close|high)$"),
+    limit: int = Query(default=50, ge=1, le=200),
+    min_amount: float = Query(default=0.0, ge=0),
+    db: Session = Depends(get_db),
+):
+    return list_new_highs(db, days=days, basis=basis, limit=limit, min_amount=min_amount)
+
+
+@router.post("/video/jobs/batch")
+def create_video_jobs_batch(payload: dict, db: Session = Depends(get_db)):
+    symbols = payload.get("symbols") or []
+    if not isinstance(symbols, list) or not symbols:
+        raise HTTPException(status_code=400, detail="symbols is required")
+    if len(symbols) > 20:
+        raise HTTPException(status_code=400, detail="一次最多生成 20 个视频")
+
+    lookback = int(payload.get("lookback_trading_days") or 60)
+    keep = {
+        "video_seconds",
+        "quality",
+        "theme",
+        "initial_capital",
+        "price_mode",
+        "intro_pct",
+        "line_pct",
+        "stats_pct",
+        "end_pct",
+        "content_offset",
+    }
+    base = {key: value for key, value in payload.items() if key in keep}
+    created: list[dict] = []
+    for symbol in symbols:
+        symbol = str(symbol).strip().upper()
+        if not symbol:
+            continue
+        buy_date = payload.get("buy_date") or resolve_buy_date(db, symbol, lookback)
+        if buy_date is None:
+            continue
+        job = create_job(db, "render_video", {**base, "symbol": symbol, "buy_date": str(buy_date)})
+        created.append({"id": job.id, "symbol": symbol, "buy_date": str(buy_date)})
+    context={"count": len(created), "jobs": created}
+    return context
 
 
 @router.get("/market/us-sectors")

@@ -11,6 +11,7 @@ import UsSectorsView from "@/views/UsSectorsView.vue";
 import UsConceptsView from "@/views/UsConceptsView.vue";
 import QdiiView from "@/views/QdiiView.vue";
 import HuaweiChainView from "@/views/HuaweiChainView.vue";
+import NewHighView from "@/views/NewHighView.vue";
 
 const router = createRouter({
   history: createWebHistory(),
@@ -24,6 +25,7 @@ const router = createRouter({
     { path: "/us-concepts", component: UsConceptsView },
     { path: "/qdii", component: QdiiView },
     { path: "/huawei", component: HuaweiChainView },
+    { path: "/new-highs", component: NewHighView },
     { path: "/sync", component: SyncView },
     { path: "/scheduler", component: SchedulerView },
     { path: "/video", component: VideoMakerView },
