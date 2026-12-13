@@ -8,7 +8,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 
-type Scene = { title: string; text: string; chart: string; points?: string; tone?: string };
+type Scene = { title: string; text: string; chart: string; points?: string; tone?: string; mark?: string };
 
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 const renderMode = ref(false);
@@ -230,6 +230,7 @@ function drawKlinePanel(
   w: number,
   h: number,
   progress: number,
+  mark = "",
 ): void {
   ctx.fillStyle = C.panel;
   roundRect(ctx, x, y, w, h, 22);
@@ -370,6 +371,97 @@ function drawKlinePanel(
     ctx.arc(cx, scaleY(bars[i].close), 4, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
+  }
+
+  // 标注：金叉 / 死叉 / 背离
+  const markIndex = (() => {
+    if (mark === "golden" || mark === "death") {
+      for (let i = 8; i < shown; i += 1) {
+        const crossed = (dif[i - 1] - dea[i - 1]) * (dif[i] - dea[i]) < 0;
+        if (!crossed) continue;
+        const golden = dif[i] > dea[i];
+        if ((mark === "golden" && golden) || (mark === "death" && !golden)) return i;
+      }
+      return -1;
+    }
+    if (mark === "divergence") {
+      // 找最后两个价格高点
+      const peaks: number[] = [];
+      for (let i = 6; i < shown - 3; i += 1) {
+        if (bars[i].close > bars[i - 3].close && bars[i].close > bars[i + 2].close) peaks.push(i);
+      }
+      return peaks.length >= 2 ? peaks[peaks.length - 2] : -1;
+    }
+    return -1;
+  })();
+
+  if (markIndex >= 0) {
+    const cx = innerX + markIndex * step + step / 2;
+    const cy = scaleY(bars[markIndex].close);
+    const label = mark === "golden" ? "金叉" : mark === "death" ? "死叉" : "顶背离";
+    const color = mark === "golden" ? C.up : mark === "death" ? C.down : C.gold;
+
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 箭头：始终指向 K 线
+    const labelBelow = mark === "golden";
+    const tailY = labelBelow ? cy + 52 : cy - 52;
+    const headY = labelBelow ? cy + 17 : cy - 17;
+    ctx.beginPath();
+    ctx.moveTo(cx, tailY);
+    ctx.lineTo(cx, headY);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - 7, headY + (labelBelow ? 10 : -10));
+    ctx.lineTo(cx + 7, headY + (labelBelow ? 10 : -10));
+    ctx.lineTo(cx, headY);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+
+    // 标签
+    ctx.font = '800 26px "Microsoft YaHei", Arial, sans-serif';
+    const labelWidth = ctx.measureText(label).width + 26;
+    const labelX = Math.min(innerX + innerW - labelWidth, Math.max(innerX, cx - labelWidth / 2));
+    const labelY = labelBelow ? tailY + 6 : tailY - 44;
+    ctx.fillStyle = "rgba(10, 18, 28, 0.9)";
+    roundRect(ctx, labelX, labelY, labelWidth, 38, 19);
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.fillText(label, labelX + 13, labelY + 27);
+
+    // 背离时再补一条对比线
+    if (mark === "divergence") {
+      const prev = (() => {
+        const peaks: number[] = [];
+        for (let i = 6; i < shown - 3; i += 1) {
+          if (bars[i].close > bars[i - 3].close && bars[i].close > bars[i + 2].close) peaks.push(i);
+        }
+        return peaks.length >= 2 ? peaks[peaks.length - 1] : -1;
+      })();
+      if (prev >= 0) {
+        const px = innerX + prev * step + step / 2;
+        const py = scaleY(bars[prev].close);
+        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = "rgba(232,195,122,0.65)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(px, py);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(px, py, 6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
   }
 
   // 图例
@@ -634,9 +726,11 @@ function drawScenePage(ctx: CanvasRenderingContext2D, scene: Scene, index: numbe
   if (hasChart) {
     const chartProgress = Math.min(1, Math.max(0, (local - 0.14) / 0.4));
     if (chartProgress > 0) {
-      const chartY = Math.min(1180, Math.max(cursor + 40, 700));
+      // 给上方的要点条留出空间，标注箭头才不会压到它
+      const chartY = Math.min(1160, Math.max(cursor + 56, 760));
       ctx.globalAlpha = alpha * easeOut(chartProgress * 2.5);
-      if (scene.chart === "kline") drawKlinePanel(ctx, 76, chartY, 928, 560, chartProgress);
+      if (scene.chart === "kline")
+        drawKlinePanel(ctx, 76, chartY, 928, 560, chartProgress, scene.mark || "");
       else drawMacd(ctx, 76, chartY, 928, 470, chartProgress);
       ctx.globalAlpha = alpha;
     }

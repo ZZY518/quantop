@@ -1104,6 +1104,7 @@ def create_lesson_video_job(payload: dict, db: Session = Depends(get_db)):
                 "text": scene_text,
                 "points": str(scene.get("points") or "").strip()[:60],
                 "tone": str(scene.get("tone") or ""),
+                "mark": str(scene.get("mark") or ""),
                 "chart": str(scene.get("chart") or ""),
             }
         )

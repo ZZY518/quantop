@@ -41,6 +41,12 @@
               <option value="kline">K线 + MACD</option>
               <option value="macd">MACD 示意</option>
             </select>
+            <select v-if="scene.chart === 'kline'" v-model="scene.mark" class="scene-chart-select">
+              <option value="">无标注</option>
+              <option value="golden">标注金叉</option>
+              <option value="death">标注死叉</option>
+              <option value="divergence">标注背离</option>
+            </select>
             <div class="scene-ops">
               <button class="ghost" :disabled="index === 0" @click="move(index, -1)">↑</button>
               <button class="ghost" :disabled="index === scenes.length - 1" @click="move(index, 1)">↓</button>
@@ -69,7 +75,7 @@
 import { computed, onMounted, ref } from "vue";
 import { apiGet, apiPost } from "@/lib/api";
 
-type Scene = { title: string; text: string; chart: string; points?: string; tone?: string };
+type Scene = { title: string; text: string; chart: string; points?: string; tone?: string; mark?: string };
 
 const title = ref("3 分钟搞懂 MACD");
 const subtitle = ref("第 1 课 · 指标入门");
@@ -100,12 +106,14 @@ const MACD_TEMPLATE: Scene[] = [
     text: "DIF 从下往上穿过 DEA\n柱子由绿翻红，说明短期在加速\n零轴之上的金叉，可信度最高",
     points: "金叉只是加速，不是买点保证",
     chart: "kline",
+    mark: "golden",
   },
   {
     title: "死叉：柱子由红转绿",
     text: "DIF 从上往下穿过 DEA\n动能衰减，价格往往还在涨\n这是降仓信号，不是清仓命令",
     points: "死叉先减仓，别一把梭",
     chart: "kline",
+    mark: "death",
   },
   {
     title: "零轴：位置比信号重要",
@@ -118,6 +126,7 @@ const MACD_TEMPLATE: Scene[] = [
     text: "股价创新高，MACD 没创新高 → 顶背离\n股价创新低，MACD 没创新低 → 底背离\n背离出现，说明原有趋势在衰竭",
     points: "背离是预警，不是立即反转",
     chart: "kline",
+    mark: "divergence",
   },
   {
     title: "优点：为什么它流行",
