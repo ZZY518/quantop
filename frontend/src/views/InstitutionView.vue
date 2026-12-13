@@ -40,6 +40,14 @@
           </select>
         </label>
         <label class="field">
+          <span>版式</span>
+          <select v-model="style">
+            <option value="dark">深色高级</option>
+            <option value="focus">抖音强化</option>
+            <option value="light">浅色简洁</option>
+          </select>
+        </label>
+        <label class="field">
           <span>配乐</span>
           <select v-model="music">
             <option value="">不加</option>
@@ -154,7 +162,8 @@ function parse(text: string, positive: boolean): Row[] {
       if (!positive && net > 0) net = -net;
       rows.push({ name, symbol, net, pct });
     });
-  return rows.sort((a, b) => b.net - a.net);
+  // 卖出榜把「卖得最多」放最前，买入榜反过来
+  return rows.sort((a, b) => (positive ? b.net - a.net : a.net - b.net));
 }
 
 const buyItems = computed(() => parse(buyText.value, true).filter((row) => row.net > 0));
