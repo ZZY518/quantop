@@ -26,6 +26,13 @@
           <input v-model.trim="subtitle" maxlength="30" placeholder="第 1 课 · 指标入门" />
         </label>
         <label class="field">
+          <span>风格</span>
+          <select v-model="styleMode">
+            <option value="dark">深色演示</option>
+            <option value="light">浅色画报</option>
+          </select>
+        </label>
+        <label class="field">
           <span>配乐</span>
           <select v-model="music">
             <option value="">不加</option>
@@ -114,6 +121,7 @@ type Scene = {
 const title = ref("3 分钟搞懂 MACD");
 const subtitle = ref("第 1 课 · 指标入门");
 const music = ref("");
+const styleMode = ref<"dark" | "light">("light");
 const tracks = ref<string[]>([]);
 const scenes = ref<Scene[]>([]);
 const creating = ref(false);
@@ -350,6 +358,7 @@ async function generate() {
       title: title.value,
       subtitle: subtitle.value,
       music: music.value,
+      style: styleMode.value,
       scenes: scenes.value.filter((scene) => scene.title || scene.text),
     };
     const result = await apiPost<{ job_id: number; scenes: number; video_seconds: number }>(

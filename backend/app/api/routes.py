@@ -1134,6 +1134,7 @@ def create_lesson_video_job(payload: dict, db: Session = Depends(get_db)):
             "video_seconds": seconds,
             "quality": str(payload.get("quality") or "1080"),
             "music": str(payload.get("music") or ""),
+            "style": str(payload.get("style") or "dark"),
         },
     )
     return {"job_id": job.id, "scenes": len(scenes), "video_seconds": seconds}
@@ -1152,6 +1153,7 @@ def get_lesson_script(job_id: int, db: Session = Depends(get_db)):
         "subtitle": payload.get("subtitle") or "",
         "scenes": payload.get("scenes") or [],
         "video_seconds": int(payload.get("video_seconds") or 30),
+        "style": payload.get("style") or "dark",
     }
 
 

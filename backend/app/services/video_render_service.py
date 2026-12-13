@@ -169,6 +169,7 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
                 "job": job_id,
                 "video_seconds": video_seconds,
                 "quality": quality,
+                "style": str(payload.get("style") or "dark"),
             }
         )
     elif kind == "inst":

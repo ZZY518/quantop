@@ -957,12 +957,451 @@ function buildTimeline(): { start: number; end: number; page: Page }[] {
   });
 }
 
+
+/* ---------------- 浅色画报风 ---------------- */
+const L = {
+  bg: "#eaf2fb",
+  bgSoft: "#dfeafa",
+  card: "#ffffff",
+  ink: "#14243a",
+  sub: "#5b7188",
+  accent: "#2f6fb3",
+  gold: "#e0a63c",
+  up: "#e2574c",
+  down: "#3f9e7c",
+  chip: "#dbe9f8",
+};
+
+let lightStyle = false;
+
+function lightBackground(ctx: CanvasRenderingContext2D): void {
+  ctx.fillStyle = L.bg;
+  ctx.fillRect(0, 0, 1080, 1920);
+  const blob = (cx: number, cy: number, r: number, color: string) => {
+    const g = ctx.createRadialGradient(cx, cy, 10, cx, cy, r);
+    g.addColorStop(0, color);
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  };
+  blob(120, 160, 420, "rgba(190, 214, 240, 0.75)");
+  blob(980, 1720, 460, "rgba(206, 226, 245, 0.8)");
+}
+
+function lightPill(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  size: number,
+  bg: string,
+  color: string,
+): number {
+  ctx.font = `700 ${size}px "Microsoft YaHei", Arial, sans-serif`;
+  const width = ctx.measureText(text).width + size * 1.1;
+  ctx.fillStyle = bg;
+  roundRect(ctx, x, y - size * 1.1, width, size * 1.7, size * 0.85);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.fillText(text, x + size * 0.55, y);
+  return width;
+}
+
+function lightCover(ctx: CanvasRenderingContext2D, local: number): void {
+  const appear = easeOut(local / 0.22);
+  ctx.globalAlpha = appear;
+  ctx.fillStyle = L.accent;
+  ctx.font = '700 26px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText("Q U A N T O P  ·  教 学", 76, 520);
+
+  let size = 104;
+  let lines: string[] = [];
+  while (size >= 64) {
+    ctx.font = `800 ${size}px "Microsoft YaHei", Arial, sans-serif`;
+    lines = wrapText(ctx, title, 900);
+    if (lines.length <= 2) break;
+    size -= 6;
+  }
+  ctx.fillStyle = L.ink;
+  lines.slice(0, 2).forEach((line, index) => ctx.fillText(line, 76, 640 + index * (size + 12)));
+
+  if (subtitle) {
+    lightPill(ctx, subtitle, 78, 640 + lines.slice(0, 2).length * (size + 12) + 40, 34, L.chip, L.accent);
+  }
+
+  // 卡片里画一段淡化的 K 线
+  const cardY = 1020;
+  ctx.fillStyle = L.card;
+  roundRect(ctx, 60, cardY, 960, 520, 36);
+  ctx.fill();
+  const bars = makeSeries(70);
+  const highs = bars.map((b) => b.high);
+  const lows = bars.map((b) => b.low);
+  const maxP = Math.max(...highs);
+  const minP = Math.min(...lows);
+  const innerX = 110;
+  const innerW = 860;
+  const top = cardY + 60;
+  const height = 400;
+  const step = innerW / bars.length;
+  const palette = ["#7fb3e0", "#f2a488", "#9ad0b6", "#f4c86a"];
+  bars.forEach((bar, index) => {
+    const cx = innerX + index * step + step / 2;
+    const scaleY = (v: number) => top + height - ((v - minP) / (maxP - minP)) * height;
+    const up = bar.close >= bar.open;
+    ctx.strokeStyle = up ? "#e2574c" : "#3f9e7c";
+    ctx.fillStyle = palette[index % palette.length];
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx, scaleY(bar.high));
+    ctx.lineTo(cx, scaleY(bar.low));
+    ctx.stroke();
+    const bodyTop = scaleY(Math.max(bar.open, bar.close));
+    ctx.fillRect(cx - 3, bodyTop, 6, Math.max(2, Math.abs(scaleY(bar.open) - scaleY(bar.close))));
+  });
+
+  ctx.fillStyle = L.sub;
+  ctx.font = '500 26px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText(`共 ${scenes.length} 段 · 约 ${Math.round(seconds)} 秒`, 76, 1740);
+  ctx.globalAlpha = 1;
+}
+
+function lightKline(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  progress: number,
+  mark: string,
+  indicator: string,
+): void {
+  ctx.fillStyle = L.card;
+  roundRect(ctx, x, y, w, h, 30);
+  ctx.fill();
+
+  const bars = makeSeries(70);
+  const padX = 46;
+  const innerX = x + padX;
+  const innerW = w - padX * 2;
+  const priceTop = y + 60;
+  const priceH = h * 0.5;
+  const subTop = priceTop + priceH + 60;
+  const subH = h - priceH - 190;
+
+  const maxP = Math.max(...bars.map((b) => b.high));
+  const minP = Math.min(...bars.map((b) => b.low));
+  const scaleY = (v: number) => priceTop + priceH - ((v - minP) / (maxP - minP)) * priceH;
+  const step = innerW / bars.length;
+  const shown = Math.max(2, Math.floor(bars.length * Math.min(1, progress)));
+  const closes = bars.map((b) => b.close);
+  const palette = ["#8fbbe4", "#f0a58c", "#9ccfb7", "#f3c96d", "#b9a7e0"];
+
+  // 网格
+  ctx.strokeStyle = "rgba(47,111,179,0.10)";
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 3; i += 1) {
+    const gy = priceTop + (priceH / 3) * i;
+    ctx.beginPath();
+    ctx.moveTo(innerX, gy);
+    ctx.lineTo(innerX + innerW, gy);
+    ctx.stroke();
+  }
+
+  bars.slice(0, shown).forEach((bar, index) => {
+    const cx = innerX + index * step + step / 2;
+    const up = bar.close >= bar.open;
+    ctx.strokeStyle = up ? "rgba(226,87,76,0.85)" : "rgba(63,158,124,0.85)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(cx, scaleY(bar.high));
+    ctx.lineTo(cx, scaleY(bar.low));
+    ctx.stroke();
+    ctx.fillStyle = palette[index % palette.length];
+    const bodyTop = scaleY(Math.max(bar.open, bar.close));
+    ctx.fillRect(cx - 4, bodyTop, 8, Math.max(2, Math.abs(scaleY(bar.open) - scaleY(bar.close))));
+  });
+
+  // 均线
+  const ma = (period: number) =>
+    bars.map((_, index) => {
+      const startIdx = Math.max(0, index - period + 1);
+      const slice = bars.slice(startIdx, index + 1);
+      return slice.reduce((sum, b) => sum + b.close, 0) / slice.length;
+    });
+  const drawMa = (data: number[], color: string) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < shown; i += 1) {
+      const px = innerX + i * step + step / 2;
+      const py = scaleY(data[i]);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  };
+  drawMa(ma(5), "rgba(120,140,165,0.7)");
+  drawMa(ma(20), "rgba(120,160,120,0.75)");
+
+  // 副图
+  const ema = (period: number, src: number[]) => {
+    const k = 2 / (period + 1);
+    const out: number[] = [];
+    src.forEach((v, i) => out.push(i === 0 ? v : v * k + out[i - 1] * (1 - k)));
+    return out;
+  };
+  const ema12 = ema(12, closes);
+  const ema26 = ema(26, closes);
+  const dif = closes.map((_, i) => ema12[i] - ema26[i]);
+  const dea = ema(9, dif);
+  const maxAbs = Math.max(...dif.map((v) => Math.abs(v)), 0.05);
+  const zeroY = subTop + subH * 0.5;
+
+  ctx.strokeStyle = "rgba(47,111,179,0.16)";
+  ctx.beginPath();
+  ctx.moveTo(innerX, zeroY);
+  ctx.lineTo(innerX + innerW, zeroY);
+  ctx.stroke();
+
+  for (let i = 0; i < shown; i += 1) {
+    const value = (dif[i] - dea[i]) * 2;
+    const barH = (Math.abs(value) / (maxAbs * 2)) * (subH * 0.42);
+    ctx.fillStyle = value >= 0 ? "rgba(240,150,120,0.75)" : "rgba(120,196,170,0.75)";
+    ctx.fillRect(innerX + i * step, value >= 0 ? zeroY - barH : zeroY, Math.max(2, step - 2), Math.max(1.5, barH));
+  }
+
+  const dScale = (subH * 0.4) / maxAbs;
+  const drawLine = (data: number[], color: string) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < shown; i += 1) {
+      const px = innerX + i * step + step / 2;
+      const py = zeroY - data[i] * dScale;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  };
+  drawLine(dif, "#2f6fb3");
+  drawLine(dea, "#e0a63c");
+
+  // 标注
+  if (mark === "golden" || mark === "death") {
+    for (let i = 8; i < shown; i += 1) {
+      const crossed = (dif[i - 1] - dea[i - 1]) * (dif[i] - dea[i]) < 0;
+      if (!crossed) continue;
+      const golden = dif[i] > dea[i];
+      if ((mark === "golden" && !golden) || (mark === "death" && golden)) continue;
+      const cx = innerX + i * step + step / 2;
+      const cy = scaleY(bars[i].close);
+      ctx.strokeStyle = L.gold;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = L.card;
+      const label = golden ? "金叉" : "死叉";
+      ctx.font = '800 24px "Microsoft YaHei", Arial, sans-serif';
+      const lw = ctx.measureText(label).width + 26;
+      roundRect(ctx, cx - lw / 2, cy - 62, lw, 38, 19);
+      ctx.fill();
+      ctx.strokeStyle = L.gold;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = L.gold;
+      ctx.fillText(label, cx - lw / 2 + 13, cy - 36);
+      break;
+    }
+  }
+
+  ctx.fillStyle = L.sub;
+  ctx.font = '500 20px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText(indicator === "kdj" ? "K / D" : "DIF / DEA", innerX, y + h - 24);
+}
+
+function lightScene(ctx: CanvasRenderingContext2D, scene: Scene, index: number, local: number): void {
+  const alpha = Math.min(easeOut(local / 0.12), 1 - easeOut((local - 0.9) / 0.1));
+  ctx.globalAlpha = Math.max(0, alpha);
+
+  // 标题
+  ctx.fillStyle = L.accent;
+  ctx.font = '700 26px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText(`第 ${String(index + 1).padStart(2, "0")} 讲`, 76, 150);
+
+  let size = 68;
+  let lines: string[] = [];
+  while (size >= 46) {
+    ctx.font = `800 ${size}px "Microsoft YaHei", Arial, sans-serif`;
+    lines = wrapText(ctx, scene.title, 900);
+    if (lines.length <= 2) break;
+    size -= 4;
+  }
+  ctx.fillStyle = L.ink;
+  lines.slice(0, 2).forEach((line, i) => ctx.fillText(line, 76, 240 + i * (size + 10)));
+  const titleBottom = 240 + lines.slice(0, 2).length * (size + 10);
+
+  if (scene.points) {
+    lightPill(ctx, scene.points, 78, titleBottom + 20, 30, "#ffffff", L.accent);
+  }
+
+  // 正文
+  ctx.font = '500 38px "Microsoft YaHei", Arial, sans-serif';
+  let bodySize = 38;
+  let lineHeight = 62;
+  let bodyLines = wrapText(ctx, scene.text, 900);
+  const budget = scene.chart || scene.image ? 330 : 700;
+  while (bodyLines.length * lineHeight > budget && bodySize > 24) {
+    bodySize -= 2;
+    lineHeight = Math.round(bodySize * 1.62);
+    ctx.font = `500 ${bodySize}px "Microsoft YaHei", Arial, sans-serif`;
+    bodyLines = wrapText(ctx, scene.text, 900);
+  }
+  const textTop = titleBottom + (scene.points ? 110 : 80);
+  bodyLines.slice(0, 12).forEach((line, i) => {
+    if (!line.trim()) return;
+    ctx.fillStyle = L.accent;
+    ctx.beginPath();
+    ctx.arc(84, textTop + i * lineHeight - 12, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = L.ink;
+    ctx.font = `500 ${bodySize}px "Microsoft YaHei", Arial, sans-serif`;
+    ctx.fillText(line, 112, textTop + i * lineHeight);
+  });
+
+  const cursor = textTop + bodyLines.slice(0, 12).length * lineHeight;
+
+  if (scene.image) {
+    const img = imageCache.get(scene.image);
+    const appear = easeOut((local - 0.05) / 0.22);
+    if (img && appear > 0.01) {
+      const boxX = 60;
+      const boxY = Math.min(1180, Math.max(cursor + 30, 760));
+      const boxW = 960;
+      const boxH = 560;
+      const effect = scene.imageEffect || "zoom";
+      const scale = effect === "zoom" ? 1 + 0.14 * local : 1;
+      const ratio = Math.min(boxW / img.width, boxH / img.height) * scale;
+      const drawW = img.width * ratio;
+      const drawH = img.height * ratio;
+      ctx.globalAlpha = Math.max(0, alpha * appear);
+      ctx.save();
+      ctx.beginPath();
+      roundRect(ctx, boxX, boxY, boxW, boxH, 30);
+      ctx.clip();
+      ctx.fillStyle = L.card;
+      ctx.fillRect(boxX, boxY, boxW, boxH);
+      ctx.drawImage(img, boxX + (boxW - drawW) / 2, boxY + (boxH - drawH) / 2, drawW, drawH);
+      ctx.restore();
+    }
+  } else if (scene.chart === "kline") {
+    const chartProgress = Math.min(1, Math.max(0, (local - 0.04) / 0.26));
+    if (chartProgress > 0) {
+      const boxY = Math.min(1120, Math.max(cursor + 30, 720));
+      ctx.globalAlpha = Math.max(0, alpha * easeOut(chartProgress * 3));
+      lightKline(ctx, 60, boxY, 960, 660, chartProgress, scene.mark || "", scene.indicator || "macd");
+    }
+  }
+
+  ctx.globalAlpha = 1;
+}
+
+function lightOutro(ctx: CanvasRenderingContext2D, local: number): void {
+  const appear = easeOut(local / 0.2);
+  ctx.globalAlpha = appear;
+  ctx.fillStyle = L.ink;
+  ctx.font = '800 64px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText("记住这三句话", 76, 520);
+
+  const takeaways = scenes
+    .map((scene) => scene.points)
+    .filter((v): v is string => Boolean(v))
+    .slice(0, 3);
+  takeaways.forEach((item, index) => {
+    const a = easeOut((local - 0.15 - index * 0.1) / 0.15);
+    ctx.globalAlpha = appear * Math.max(0, a);
+    const y = 700 + index * 190;
+    ctx.fillStyle = L.card;
+    roundRect(ctx, 60, y - 62, 960, 150, 28);
+    ctx.fill();
+    ctx.fillStyle = L.accent;
+    ctx.beginPath();
+    ctx.arc(120, y + 12, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = '800 32px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText(String(index + 1), 108, y + 24);
+    ctx.fillStyle = L.ink;
+    ctx.font = '600 38px "Microsoft YaHei", Arial, sans-serif';
+    wrapText(ctx, item, 720).slice(0, 2).forEach((line, i) => ctx.fillText(line, 180, y + 4 + i * 50));
+  });
+  ctx.globalAlpha = appear;
+  ctx.fillStyle = L.sub;
+  ctx.font = '500 26px "Microsoft YaHei", Arial, sans-serif';
+  ctx.fillText("下期见 · 记得收藏", 78, 1740);
+  ctx.globalAlpha = 1;
+}
+
+function drawLightFrame(progress: number): void {
+  const canvas = canvasEl.value;
+  const ctx = canvas?.getContext("2d");
+  if (!canvas || !ctx) return;
+
+  lightBackground(ctx);
+  if (loadError || scenes.length === 0) {
+    ctx.fillStyle = L.ink;
+    ctx.font = '600 34px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText(loadError || "讲稿为空", 80, 200);
+    return;
+  }
+
+  const timeline = buildTimeline();
+  const segment = timeline.find((item) => progress < item.end) ?? timeline[timeline.length - 1];
+  const local = Math.min(1, Math.max(0, (progress - segment.start) / (segment.end - segment.start)));
+
+  if (segment.page.kind === "cover") {
+    lightCover(ctx, local);
+    return;
+  }
+  if (segment.page.kind === "toc") {
+    ctx.fillStyle = L.ink;
+    ctx.font = '800 60px "Microsoft YaHei", Arial, sans-serif';
+    ctx.fillText("本期内容", 76, 300);
+    scenes.slice(0, 8).forEach((scene, index) => {
+      const a = easeOut((local - 0.1 - index * 0.06) / 0.12);
+      if (a <= 0.01) return;
+      ctx.globalAlpha = a;
+      const y = 430 + index * 92;
+      ctx.fillStyle = L.accent;
+      ctx.font = '800 28px "Microsoft YaHei", Arial, sans-serif';
+      ctx.fillText(String(index + 1).padStart(2, "0"), 80, y);
+      ctx.fillStyle = L.ink;
+      ctx.font = '600 38px "Microsoft YaHei", Arial, sans-serif';
+      ctx.fillText(scene.title || "", 150, y);
+      ctx.globalAlpha = 1;
+    });
+    return;
+  }
+  if (segment.page.kind === "outro") {
+    lightOutro(ctx, local);
+    return;
+  }
+  lightScene(ctx, scenes[segment.page.scene ?? 0], segment.page.scene ?? 0, local);
+}
+
 function drawFrame(progress: number): void {
   const canvas = canvasEl.value;
   const ctx = canvas?.getContext("2d");
   if (!canvas || !ctx) return;
 
   drawPhase = progress;
+
+  if (lightStyle) {
+    drawLightFrame(progress);
+    return;
+  }
+
   drawBackground(ctx);
   if (loadError || scenes.length === 0) {
     ctx.fillStyle = "#fff";
@@ -1014,6 +1453,7 @@ async function loadScript(jobId: string): Promise<void> {
     subtitle = data.subtitle || "";
     scenes = Array.isArray(data.scenes) ? data.scenes : [];
     seconds = Number(data.video_seconds) || 60;
+    lightStyle = String(data.style || "") === "light";
     await preloadImages(scenes);
     if (scenes.length === 0) loadError = "讲稿没有内容";
   } catch (err) {
