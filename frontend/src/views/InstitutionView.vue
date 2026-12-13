@@ -118,6 +118,7 @@ const sellText = ref("拓维信息,-1.42,-10.0\n九安医疗,-1.07,10.0\n东信�
 const asOf = ref(new Date().toISOString().slice(0, 10));
 const seconds = ref(15);
 const music = ref("");
+const style = ref("dark");
 const tracks = ref<string[]>([]);
 const loading = ref(false);
 const creating = ref(false);
@@ -201,7 +202,7 @@ async function generate() {
       sell_items: sellItems.value,
       video_seconds: seconds.value,
       music: music.value,
-      style: "classic",
+      style: style.value,
     });
     message.value = `已提交任务 #${result.job_id}（买入 ${result.buy} 只 / 卖出 ${result.sell} 只），到视频页下载。`;
   } catch (err) {

@@ -936,7 +936,7 @@ def create_inst_video_job(payload: dict, db: Session = Depends(get_db)):
             "sell": sell_items,
             "video_seconds": int(payload.get("video_seconds") or 20),
             "quality": str(payload.get("quality") or "1080"),
-            "style": str(payload.get("style") or "classic"),
+            "style": str(payload.get("style") or "dark"),
             "music": str(payload.get("music") or ""),
         },
     )
