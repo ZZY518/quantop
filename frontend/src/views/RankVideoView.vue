@@ -174,7 +174,7 @@ function drawRevealProgress(ctx: CanvasRenderingContext2D, progress: number): vo
   const revealStart = 0.1;
   const revealWindow = 0.74;
   const ratio = Math.min(1, Math.max(0, (progress - revealStart) / revealWindow));
-  const shown = Math.min(items.length, Math.floor(ratio * items.length + 0.0001));
+  const shown = revealCount(progress, items.length);
   if (progress < revealStart || progress > revealStart + revealWindow + 0.12) return;
 
   // 空白区域放一个巨大的半透明名次数字，揭晓到第几名就显示几
@@ -408,10 +408,11 @@ function drawPaperFrame(ctx: CanvasRenderingContext2D, progress: number): void {
 
   // 倒序揭晓时中间会空着，用超大浅色名次 + 进度行补上
   if (revealMode === "countdown") {
+    const restCount = Math.max(1, items.length - 1);
+    const shown = revealCount(progress, restCount);
     const ratio = Math.min(1, Math.max(0, (progress - 0.1) / revealWindowConst));
-    const shown = Math.min(items.length, Math.floor(ratio * items.length + 0.0001));
     if (shown > 0 && progress < 0.95) {
-      const currentRank = items.length - shown + 1;
+      const currentRank = Math.max(2, items.length - shown + 1);
       ctx.save();
       ctx.globalAlpha = 0.35;
       ctx.fillStyle = "#e2d9c8";
@@ -534,6 +535,12 @@ function drawPaperFrame(ctx: CanvasRenderingContext2D, progress: number): void {
 }
 
 const revealWindowConst = 0.74;
+
+function revealCount(progress: number, count: number): number {
+  const ratio = (progress - 0.1) / revealWindowConst;
+  if (ratio <= 0) return 0;
+  return Math.min(count, Math.floor(ratio * count) + 1);
+}
 
 function drawFrame(progress: number): void {
   const canvas = canvasEl.value;
