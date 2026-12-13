@@ -1,9 +1,11 @@
 from datetime import date, datetime, timezone
+import io
 import json
+import zipfile
 import shutil
 from pathlib import Path
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import delete, desc, select, text
 from sqlalchemy.orm import Session
 
@@ -652,6 +654,128 @@ def list_video_tasks(limit: int = Query(default=60, ge=1, le=200), db: Session =
             }
         )
     return items
+
+
+KIND_LABELS = {"ranking": "榜单", "text": "心法", "inst": "机构", "stock": "个股"}
+
+
+def _safe_name(value: str) -> str:
+    cleaned = "".join("_" if ch in '\\/:*?"<>|' else ch for ch in value).strip()
+    return cleaned or "视频"
+
+
+def _video_meta(job: Job, db: Session) -> dict:
+    """把任务 payload 整理成「标签 + 日期 + 文件名」，给视频库用。"""
+    try:
+        payload = json.loads(job.payload_json or "{}")
+    except (TypeError, ValueError):
+        payload = {}
+
+    kind = str(payload.get("kind") or "stock")
+    created = job.created_at or job.updated_at
+    created_date = created.date().isoformat() if created else ""
+
+    if kind == "ranking":
+        tag = str(payload.get("title") or "榜单")
+        video_date = str(payload.get("as_of") or created_date)
+    elif kind == "text":
+        tag = str(payload.get("title") or "心法")
+        video_date = created_date
+    elif kind == "inst":
+        tag = "机构动向"
+        video_date = str(payload.get("as_of") or created_date)
+    else:
+        symbol = str(payload.get("symbol") or "")
+        asset = get_asset(db, symbol) if symbol else None
+        tag = asset.name if asset and asset.name else (symbol or "个股")
+        video_date = str(payload.get("buy_date") or created_date)
+
+    label = KIND_LABELS.get(kind, "视频")
+    safe_tag = _safe_name(tag)
+    # 「机构-机构动向」这种重复前缀就去掉
+    prefix = "" if safe_tag.startswith(label) else f"{label}-"
+    filename = f"{prefix}{safe_tag}_{video_date or created_date}.mp4"
+    video_path = VIDEO_ROOT / f"job-{job.id}" / "output.mp4"
+    return {
+        "id": job.id,
+        "kind": kind,
+        "kind_label": label,
+        "tag": tag,
+        "date": video_date or created_date,
+        "filename": filename,
+        "size": video_path.stat().st_size if video_path.is_file() else 0,
+        "duration": int(payload.get("video_seconds") or 0),
+        "created_at": created.isoformat() if created else None,
+        "downloadable": job.status == "succeeded" and video_path.is_file(),
+    }
+
+
+@router.get("/video/library")
+def list_video_library(
+    kind: str | None = None,
+    limit: int = Query(default=100, ge=1, le=300),
+    db: Session = Depends(get_db),
+):
+    rows = db.scalars(
+        select(Job).where(Job.type == "render_video", Job.status == "succeeded").order_by(Job.id.desc()).limit(limit)
+    ).all()
+    items = [_video_meta(job, db) for job in rows]
+    items = [item for item in items if item["downloadable"]]
+    if kind:
+        items = [item for item in items if item["kind"] == kind]
+
+    # 同名视频（同一天出过多次）加序号，列表里不重复
+    seen: dict[str, int] = {}
+    for item in items:
+        name = item["filename"]
+        if name in seen:
+            seen[name] += 1
+            item["filename"] = name.replace(".mp4", f"_{seen[name]}.mp4")
+        else:
+            seen[name] = 1
+    return {"total": len(items), "items": items}
+
+
+@router.get("/video/library/{job_id}/download")
+def download_library_video(job_id: int, db: Session = Depends(get_db)):
+    job = db.get(Job, job_id)
+    if job is None or job.type != "render_video":
+        raise HTTPException(status_code=404, detail="video job not found")
+    video_path = VIDEO_ROOT / f"job-{job_id}" / "output.mp4"
+    if not video_path.is_file():
+        raise HTTPException(status_code=404, detail="video file not found")
+    meta = _video_meta(job, db)
+    return FileResponse(video_path, media_type="video/mp4", filename=meta["filename"])
+
+
+@router.get("/video/library.zip")
+def download_library_zip(ids: str = Query(default=""), db: Session = Depends(get_db)):
+    wanted = [int(part) for part in ids.split(",") if part.strip().isdigit()]
+    if not wanted:
+        raise HTTPException(status_code=400, detail="ids is required")
+    if len(wanted) > 50:
+        raise HTTPException(status_code=400, detail="一次最多打包 50 个")
+
+    buffer = io.BytesIO()
+    used: set[str] = set()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
+        for job_id in wanted:
+            job = db.get(Job, job_id)
+            if job is None or job.type != "render_video":
+                continue
+            video_path = VIDEO_ROOT / f"job-{job_id}" / "output.mp4"
+            if not video_path.is_file():
+                continue
+            meta = _video_meta(job, db)
+            name = meta["filename"]
+            if name in used:
+                name = name.replace(".mp4", f"_{job_id}.mp4")
+            used.add(name)
+            archive.write(video_path, arcname=name)
+    buffer.seek(0)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M")
+    headers = {"Content-Disposition": f'attachment; filename="videos_{stamp}.zip"'}
+    return StreamingResponse(buffer, media_type="application/zip", headers=headers)
 
 
 @router.get("/video/jobs/{job_id}/download")

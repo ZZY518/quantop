@@ -7,7 +7,10 @@
           <span>{{ tab.label }}</span>
         </RouterLink>
       </div>
-      <RouterLink class="studio-jobs" to="/video/jobs">任务记录</RouterLink>
+      <div class="studio-links">
+        <RouterLink class="studio-jobs" to="/video/library">已生成视频</RouterLink>
+        <RouterLink class="studio-jobs" to="/video/jobs">任务记录</RouterLink>
+      </div>
     </div>
     <RouterView />
   </div>
@@ -75,6 +78,13 @@ const tabs = [
   font-size: 15px;
 }
 
+.studio-links {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  white-space: nowrap;
+}
+
 .studio-jobs {
   font-size: 13px;
   color: #667085;
@@ -105,7 +115,14 @@ const tabs = [
     background: #f7f9fc;
   }
 
-  .studio-jobs {
+  .studio-links {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  white-space: nowrap;
+}
+
+.studio-jobs {
     text-align: right;
   }
 }
