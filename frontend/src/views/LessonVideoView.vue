@@ -46,7 +46,8 @@
               <button class="ghost danger" @click="removeScene(index)">删</button>
             </div>
           </div>
-          <textarea v-model="scene.text" rows="3" placeholder="这一屏要讲的内容，建议 1～3 句，每句一行"></textarea>
+          <textarea v-model="scene.text" rows="4" placeholder="这一屏要讲的内容，建议 2～4 句，每句一行"></textarea>
+          <input v-model.trim="scene.points" class="scene-points" maxlength="60" placeholder="本段要点（会单独高亮显示，可留空）" />
         </div>
       </div>
 
@@ -67,7 +68,7 @@
 import { computed, onMounted, ref } from "vue";
 import { apiGet, apiPost } from "@/lib/api";
 
-type Scene = { title: string; text: string; chart: string };
+type Scene = { title: string; text: string; chart: string; points?: string };
 
 const title = ref("3 分钟搞懂 MACD");
 const subtitle = ref("第 1 课 · 指标入门");
@@ -83,42 +84,50 @@ const estimate = computed(() => Math.max(10, scenes.value.length * 9));
 const MACD_TEMPLATE: Scene[] = [
   {
     title: "MACD 到底是什么",
-    text: "它是均线的差\n本质是「快慢两条均线之间的距离」\n距离拉大，趋势在加强",
+    text: "它不是价格，而是两条均线的距离\n快线叫 DIF，慢线叫 DEA\n两条线拉开的幅度，就是趋势的力度",
+    points: "MACD = 均线之间的距离",
     chart: "",
   },
   {
     title: "三根东西：DIF、DEA、柱子",
-    text: "DIF 快线，反应最近的变化\nDEA 慢线，是 DIF 的平滑\n柱子是两者的差，代表动能",
+    text: "DIF 是 12 日和 26 日均线的差\nDEA 是 DIF 再平滑一次，反应更慢\n柱状图 = (DIF - DEA) × 2，代表动能",
+    points: "柱子翻红，动能转多",
     chart: "macd",
   },
   {
     title: "金叉：柱子由绿转红",
-    text: "DIF 上穿 DEA\n说明短期动能开始强于中期\n这是最常见的买入参考信号",
+    text: "DIF 从下往上穿过 DEA\n柱子由绿变红，说明短期在加速\n零轴之上的金叉，可信度最高",
+    points: "金叉只是加速，不是买点保证",
     chart: "macd",
   },
   {
     title: "死叉：柱子由红转绿",
-    text: "DIF 下穿 DEA\n动能转弱，往往先于价格走弱\n不是卖出命令，是提醒你降杠杆",
+    text: "DIF 从上往下穿过 DEA\n动能开始衰减，价格往往还在涨\n这是提示你降风险，不是让你清仓",
+    points: "死叉先减仓，别一把梭",
     chart: "macd",
   },
   {
-    title: "零轴之上和之下",
-    text: "零轴上方＝多头区间，金叉更可信\n零轴下方＝空头区间，金叉多为反弹\n位置比信号本身更重要",
+    title: "零轴：位置比信号重要",
+    text: "零轴上方是多头区间，金叉更可靠\n零轴下方是空头区间，金叉多为反弹\n同一形态，位置不同，含义完全不同",
+    points: "先看位置，再看金叉死叉",
     chart: "macd",
   },
   {
-    title: "背离：最有价值的用法",
-    text: "股价新高，MACD 没新高 → 顶背离\n股价新低，MACD 没新低 → 底背离\n背离出现时，趋势大概率要变",
+    title: "背离：最值钱的用法",
+    text: "股价创新高，MACD 却没创新高 → 顶背离\n股价创新低，MACD 却没创新低 → 底背离\n背离出现，说明原来的趋势在衰竭",
+    points: "背离是预警，不是立即反转",
     chart: "macd",
   },
   {
     title: "三个常见误区",
-    text: "一、看到金叉就买，不看位置\n二、震荡市里频繁操作，来回被打\n三、把指标当预测，忘了它是滞后的",
+    text: "一、看到金叉就买，不看零轴位置\n二、震荡市里频繁操作，来回被打\n三、把滞后指标当成预测工具",
+    points: "指标是镜子，不是水晶球",
     chart: "",
   },
   {
     title: "一句话总结",
-    text: "MACD 不告诉你未来\n它只告诉你「现在是加速还是减速」\n用它管理节奏，别用它代替判断",
+    text: "MACD 不告诉你未来会怎样\n它只告诉你：现在是加速还是减速\n用它管理节奏，别用它代替判断",
+    points: "顺势跟随，逆势收敛仓位",
     chart: "",
   },
 ];
@@ -131,7 +140,7 @@ function loadTemplate() {
 }
 
 function addScene() {
-  scenes.value.push({ title: "", text: "", chart: "" });
+  scenes.value.push({ title: "", text: "", chart: "", points: "" });
 }
 
 function removeScene(index: number) {
