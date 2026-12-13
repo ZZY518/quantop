@@ -164,7 +164,7 @@ function drawHeader(ctx: CanvasRenderingContext2D, progress: number): void {
   // 副标题
   ctx.fillStyle = C.muted;
   ctx.font = '500 32px "Microsoft YaHei", Arial, sans-serif';
-  ctx.fillText(`共 ${items.length} 只 · 按涨幅排序${asOf ? ` · ${asOf}` : ""}`, 80, 292);
+  ctx.fillText(`按涨幅排序${asOf ? ` · ${asOf}` : ""}`, 80, 292);
 
   ctx.globalAlpha = 1;
 }
@@ -192,10 +192,10 @@ function drawRevealProgress(ctx: CanvasRenderingContext2D, progress: number): vo
   ctx.globalAlpha = Math.min(1, (progress - revealStart) / 0.05);
   ctx.fillStyle = C.muted;
   ctx.font = '600 26px "Microsoft YaHei", Arial, sans-serif';
-  ctx.fillText(`揭晓中 ${shown} / ${items.length}`, 80, 352);
+  ctx.fillText(`${shown} / ${items.length}`, 80, 352);
 
-  const barX = 260;
-  const barWidth = 740;
+  const barX = 190;
+  const barWidth = 810;
   ctx.fillStyle = "rgba(255,255,255,0.08)";
   roundRect(ctx, barX, 338, barWidth, 8, 4);
   ctx.fill();
@@ -423,11 +423,11 @@ function drawPaperFrame(ctx: CanvasRenderingContext2D, progress: number): void {
 
       ctx.fillStyle = PAPER.sub;
       ctx.font = '600 26px "Microsoft YaHei", Arial, sans-serif';
-      ctx.fillText(`揭晓中 ${shown} / ${items.length}`, 80, 350);
+      ctx.fillText(`${shown} / ${items.length}`, 80, 350);
       ctx.fillStyle = PAPER.line;
-      ctx.fillRect(300, 340, 700, 4);
+      ctx.fillRect(190, 340, 810, 4);
       ctx.fillStyle = PAPER.ink;
-      ctx.fillRect(300, 340, 700 * ratio, 4);
+      ctx.fillRect(190, 340, 810 * ratio, 4);
     }
   }
 
@@ -529,9 +529,6 @@ function drawPaperFrame(ctx: CanvasRenderingContext2D, progress: number): void {
   ctx.fillStyle = PAPER.sub;
   ctx.font = '500 24px "Microsoft YaHei", Arial, sans-serif';
   ctx.fillText("历史数据不构成投资建议", 80, 1790);
-  ctx.textAlign = "right";
-  ctx.fillText(`共 ${items.length} 只`, 1000, 1790);
-  ctx.textAlign = "left";
 }
 
 const revealWindowConst = 0.74;
