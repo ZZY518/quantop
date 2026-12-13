@@ -37,3 +37,8 @@ data/music/*.m4a
 data/music/*.wav
 data/music/*.aac
 data/music/*.flac
+
+# 教学视频上传的示意图（本地素材，不入库）
+data/images/*.png
+data/images/*.jpg
+data/images/*.webp
