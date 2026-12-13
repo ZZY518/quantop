@@ -39,6 +39,35 @@
           <span>同步数量</span>
           <input v-model.number="form.payload_json.limit" type="number" min="1" max="500" step="1" />
         </label>
+        <template v-if="form.task_type === 'inst_video'">
+          <label class="field">
+            <span>回溯天数</span>
+            <select v-model.number="form.payload_json.days">
+              <option :value="5">5 天</option>
+              <option :value="10">10 天</option>
+              <option :value="20">20 天</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>每榜数量</span>
+            <select v-model.number="form.payload_json.top">
+              <option :value="5">5 只</option>
+              <option :value="10">10 只</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>视频时长(秒)</span>
+            <input v-model.number="form.payload_json.video_seconds" type="number" min="5" max="120" step="1" />
+          </label>
+          <label class="field">
+            <span>版式</span>
+            <select v-model="form.payload_json.style">
+              <option value="dark">深色高级</option>
+              <option value="light">浅色简洁</option>
+            </select>
+          </label>
+        </template>
+
         <template v-if="form.task_type === 'new_high_video'">
           <label class="field">
             <span>新高天数</span>
@@ -199,7 +228,9 @@ function cancelEdit() {
 }
 
 function applyTaskDefaults() {
-  if (form.task_type === "new_high_video") {
+  if (form.task_type === "inst_video") {
+    form.payload_json = { days: 10, top: 5, video_seconds: 20, style: "dark" };
+  } else if (form.task_type === "new_high_video") {
     form.payload_json = { days: 20, max_videos: 3, video_seconds: 30, lookback_trading_days: 60 };
   } else if (form.task_type === "sync") {
     form.payload_json = { limit: 100 };
@@ -284,6 +315,7 @@ function taskTypeLabel(value: string) {
     sync: "同步数据",
     rebuild_factors: "重算因子评分",
     new_high_video: "新高自动出片",
+    inst_video: "机构动向自动出片",
   };
   return map[value] || value;
 }

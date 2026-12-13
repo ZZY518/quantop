@@ -81,6 +81,10 @@ def _run_task(config_id: int, task_type: str, payload_json: str, force: bool = F
             run_sync_task(db, log.id, int(payload.get("limit") or 100))
         elif task_type == "rebuild_factors":
             run_rebuild_task(db, log.id)
+        elif task_type == "inst_video":
+            from app.services.institution_video_service import run_institution_video_task
+
+            run_institution_video_task(db, log.id, payload)
         elif task_type == "new_high_video":
             from app.services.new_high_video_service import run_new_high_video_task
 
