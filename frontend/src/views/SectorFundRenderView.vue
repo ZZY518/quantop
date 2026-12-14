@@ -305,6 +305,7 @@ function drawPanel(
   const head = progress * lastIndex;
   const headIndex = Math.floor(head);
   const tail = head - headIndex;
+  const heads: ({ x: number; y: number } | null)[] = series.map(() => null);
 
   series.forEach((item, seriesIndex) => {
     const color = palette[seriesIndex % palette.length];
@@ -355,6 +356,7 @@ function drawPanel(
       ctx.arc(lastX, lastY, 5, 0, Math.PI * 2);
       ctx.fillStyle = color;
       ctx.fill();
+      heads[seriesIndex] = { x: lastX, y: lastY };
     }
   });
 
@@ -376,8 +378,8 @@ function drawPanel(
     ctx.fillText(slots[labelIndex] || "", x + (x > plot.right - 90 ? -8 : 8), plot.top - 12);
   }
 
-  // 末端小框 + 引导线
-  const labelAlpha = clamp((progress - 0.92) / 0.08, 0, 1);
+  // 末端小框 + 引导线（从动画第一帧就显示，引导线跟着曲线端点跑）
+  const labelAlpha = 1;
   if (labelAlpha > 0) {
     const boxH = 34;
     const boxX = plot.right + 26;
@@ -393,7 +395,14 @@ function drawPanel(
             break;
           }
         }
-        return { name: item.board_name, value, color: palette[index % palette.length], pointY: 0, boxY: 0 };
+        return {
+          name: item.board_name,
+          value,
+          color: palette[index % palette.length],
+          index,
+          pointY: 0,
+          boxY: 0,
+        };
       })
       .filter((row) => row.value != null)
       .map((row) => ({ ...row, pointY: yOf(row.value as number), boxY: yOf(row.value as number) }))
@@ -411,14 +420,16 @@ function drawPanel(
       for (const row of rowsOf) row.boxY -= overflow;
     }
 
-    // 引导线（细线：曲线端点 → 小框左边缘）
+    // 引导线（细线：曲线端点 → 小框左边缘），端点随动画推进
     ctx.globalAlpha = alpha * labelAlpha * 0.9;
     for (const row of rowsOf) {
+      const tip = heads[row.index];
+      if (!tip) continue;
       ctx.strokeStyle = row.color;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.moveTo(plot.right, row.pointY);
-      ctx.lineTo(boxX - 12, row.pointY);
+      ctx.moveTo(tip.x, tip.y);
+      ctx.lineTo(boxX - 12, tip.y);
       ctx.lineTo(boxX - 2, row.boxY);
       ctx.stroke();
     }
