@@ -29,6 +29,17 @@ HOT_BOARD_TOP = 5
 HOT_FETCH_WORKERS = 10
 TENCENT_PLATE_URL = "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/stockinfo/plateNew"
 
+THS_PLATE_HOT_URL = "https://dq.10jqka.com.cn/fuyao/hot_list_data/out/hot_list/v1/plate"
+THS_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) "
+        "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+    ),
+    "Referer": "https://eq.10jqka.com.cn/",
+    "Accept": "application/json,text/plain,*/*",
+}
+
+
 
 def keep_days() -> int:
     try:
@@ -230,6 +241,50 @@ def _tencent_code(symbol: str) -> str:
     return f"{parts[1].lower()}{parts[0]}"
 
 
+
+def fetch_ths_hot_boards(limit: int = 20) -> list[dict]:
+    """同花顺板块人气榜（概念 + 行业），返回 [{name, rate, order, tag, board_type}]。"""
+    import requests
+
+    http = requests.Session()
+    http.trust_env = False
+    http.headers.update(THS_HEADERS)
+    result: list[dict] = []
+    for plate_type, board_type in (("concept", "concept"), ("industry", "industry")):
+        try:
+            response = http.get(
+                THS_PLATE_HOT_URL,
+                params={"type": plate_type, "list_type": "normal", "stock_type": "a"},
+                timeout=12,
+            )
+            payload = response.json()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("ths hot plate fetch failed (%s): %s", plate_type, exc)
+            continue
+        if payload.get("status_code") != 0:
+            continue
+        for item in ((payload.get("data") or {}).get("plate_list") or [])[:limit]:
+            name = str(item.get("name") or "").strip()
+            if not name:
+                continue
+            try:
+                rate = float(item.get("rate") or 0)
+            except (TypeError, ValueError):
+                rate = 0.0
+            result.append(
+                {
+                    "name": name,
+                    "board_type": board_type,
+                    "rate": rate,
+                    "order": int(item.get("order") or 0),
+                    "tag": str(item.get("tag") or ""),
+                    "hot_tag": str(item.get("hot_tag") or ""),
+                    "pct_change": item.get("rise_and_fall"),
+                }
+            )
+    return result
+
+
 def _boards_of_stock(session: "object", code: str) -> list[tuple[str, str, str]]:
     try:
         response = session.get(TENCENT_PLATE_URL, params={"code": code}, timeout=10)  # type: ignore[attr-defined]
@@ -248,13 +303,8 @@ def _boards_of_stock(session: "object", code: str) -> list[tuple[str, str, str]]
     return result
 
 
-def collect_hot_boards(
-    session_name: str = "pm",
-    top: int = HOT_BOARD_TOP,
-    rank_limit: int = HOT_RANK_LIMIT,
-    now: datetime | None = None,
-) -> dict:
-    """东财个股人气榜 Top100 → 按腾讯板块归属计数 → 取前 N 个（剔除风格类噪声板块）。"""
+def _hot_boards_from_eastmoney(known: dict[str, tuple[str, str]], rank_limit: int) -> list[tuple[str, int]]:
+    """兜底：东财个股人气榜 Top100 → 腾讯板块归属计数。"""
     from concurrent.futures import ThreadPoolExecutor
 
     import requests
@@ -262,6 +312,38 @@ def collect_hot_boards(
     from app.data_sources.eastmoney_hot_rank_client import EastmoneyHotRankClient
     from app.services.concept_tag_service import _is_noise
 
+    rows = EastmoneyHotRankClient().get_hot_rank(limit=rank_limit)
+    codes = [_tencent_code(row["symbol"]) for row in rows]
+
+    http = requests.Session()
+    http.trust_env = False
+    http.headers.update(
+        {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124 Safari/537.36",
+            "Referer": "https://gu.qq.com/",
+        }
+    )
+    with ThreadPoolExecutor(max_workers=HOT_FETCH_WORKERS) as pool:
+        boards_per_stock = list(pool.map(lambda code: _boards_of_stock(http, code), codes))
+
+    counts: dict[str, int] = {}
+    for boards in boards_per_stock:
+        seen: set[str] = set()
+        for board_id, name, _board_type in boards:
+            if board_id in seen or _is_noise(name) or board_id not in known:
+                continue
+            seen.add(board_id)
+            counts[board_id] = counts.get(board_id, 0) + 1
+    return sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+
+
+def collect_hot_boards(
+    session_name: str = "pm",
+    top: int = HOT_BOARD_TOP,
+    rank_limit: int = HOT_RANK_LIMIT,
+    now: datetime | None = None,
+) -> dict:
+    """当日人气板块：优先同花顺板块人气榜（概念/行业），不足时用东财个股人气聚合兜底。"""
     local = local_now(now)
     trade_date = local.date()
 
@@ -269,36 +351,39 @@ def collect_hot_boards(
 
     db = SessionLocal()
     try:
-        rows = EastmoneyHotRankClient().get_hot_rank(limit=rank_limit)
-        codes = [_tencent_code(row["symbol"]) for row in rows]
-        known = {
-            board.board_code: (board.board_name, board.board_type)
-            for board in db.scalars(select(SectorFundBoard)).all()
-        }
+        boards = db.scalars(select(SectorFundBoard)).all()
+        known = {board.board_code: (board.board_name, board.board_type) for board in boards}
+        by_name: dict[str, str] = {}
+        for board in sorted(boards, key=lambda item: (item.board_type != "concept", item.board_code)):
+            by_name.setdefault(board.board_name, board.board_code)
 
-        http = requests.Session()
-        http.trust_env = False
-        http.headers.update(
-            {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124 Safari/537.36",
-                "Referer": "https://gu.qq.com/",
-            }
-        )
-        with ThreadPoolExecutor(max_workers=HOT_FETCH_WORKERS) as pool:
-            boards_per_stock = list(pool.map(lambda code: _boards_of_stock(http, code), codes))
+        ranked: list[tuple[str, int]] = []
+        sources: list[str] = []
+        seen: set[str] = set()
 
-        counts: dict[str, int] = {}
-        names: dict[str, str] = {}
-        for boards in boards_per_stock:
-            seen: set[str] = set()
-            for board_id, name, _board_type in boards:
-                if board_id in seen or _is_noise(name) or board_id not in known:
-                    continue
-                seen.add(board_id)
-                counts[board_id] = counts.get(board_id, 0) + 1
-                names[board_id] = known[board_id][0] or name
+        ths_rows = fetch_ths_hot_boards(limit=30)
+        for row in ths_rows:
+            code = by_name.get(row["name"])
+            if code is None or code in seen:
+                continue
+            seen.add(code)
+            ranked.append((code, int(row["rate"])))
+            sources.append(f"ths:{row['board_type']}:{row['order']}:{row['tag']}")
+            if len(ranked) >= top:
+                break
 
-        ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:top]
+        if len(ranked) < top:
+            try:
+                for code, hits in _hot_boards_from_eastmoney(known, rank_limit):
+                    if code in seen:
+                        continue
+                    seen.add(code)
+                    ranked.append((code, hits))
+                    sources.append("em_stock_rank")
+                    if len(ranked) >= top:
+                        break
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("eastmoney hot fallback failed: %s", exc)
 
         db.execute(
             delete(SectorFundHotBoard).where(
@@ -307,7 +392,7 @@ def collect_hot_boards(
             )
         )
         for index, (board_code, hits) in enumerate(ranked, start=1):
-            board_name, board_type = known.get(board_code, (names.get(board_code, board_code), "concept"))
+            board_name, board_type = known.get(board_code, (board_code, "concept"))
             db.add(
                 SectorFundHotBoard(
                     trade_date=trade_date,
@@ -316,7 +401,7 @@ def collect_hot_boards(
                     board_code=board_code,
                     board_name=board_name,
                     board_type=board_type,
-                    hit_count=hits,
+                    hit_count=int(hits),
                 )
             )
         db.commit()
@@ -324,9 +409,15 @@ def collect_hot_boards(
             "status": "collected",
             "trade_date": trade_date.isoformat(),
             "session": session_name,
-            "stocks": len(codes),
+            "ths_candidates": len(ths_rows),
             "boards": [
-                {"rank": index, "board_code": code, "board_name": names.get(code, code), "hits": hits}
+                {
+                    "rank": index,
+                    "board_code": code,
+                    "board_name": known.get(code, (code, ""))[0],
+                    "score": hits,
+                    "source": sources[index - 1] if index - 1 < len(sources) else "",
+                }
                 for index, (code, hits) in enumerate(ranked, start=1)
             ],
         }
