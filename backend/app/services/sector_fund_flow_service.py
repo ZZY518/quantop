@@ -801,7 +801,7 @@ def intraday_series(
 
 
 def video_payload(db: Session, trade_date: date | None, session: str = "pm", top: int = 10) -> dict:
-    """给渲染页用的数据：上半场（11:30）/ 全天（15:00）的 Top 流入流出曲线 + 人气板块。"""
+    """给渲染页用的数据：时间刻度按全天，午盘只画到 11:30，收盘接着 11:30 往下走。"""
     cutoff = SESSION_CUTOFFS.get(session, SESSION_CUTOFFS["pm"])
     if trade_date is None:
         trade_date = db.scalar(select(func.max(SectorFundMinute.trade_date)))
@@ -813,6 +813,7 @@ def video_payload(db: Session, trade_date: date | None, session: str = "pm", top
         "inflow": [],
         "outflow": [],
         "hot": [],
+        "animate_from": "09:30",
     }
     if trade_date is None:
         return empty
@@ -822,7 +823,6 @@ def video_payload(db: Session, trade_date: date | None, session: str = "pm", top
         collect_hot_boards(session, now=datetime.combine(trade_date, datetime.min.time(), SHANGHAI_TZ))
         hot_rows = latest_hot_boards(db, trade_date, session)
 
-    # 人气板块按「名字」对齐到当前口径的板块 code（同花顺 / 腾讯两套 code 不通用）
     source = primary_source(db, trade_date)
     name_to_code = {
         row[0]: row[1]
@@ -832,59 +832,71 @@ def video_payload(db: Session, trade_date: date | None, session: str = "pm", top
             .distinct()
         ).all()
     }
-    hot_codes = [
-        name_to_code.get(row["board_name"], row["board_code"])
-        for row in hot_rows
-        if name_to_code.get(row["board_name"], row["board_code"]) in name_to_code.values()
-    ] or [name_to_code.get(row["board_name"], "") for row in hot_rows if row["board_name"] in name_to_code]
+    hot_codes = [name_to_code[row["board_name"]] for row in hot_rows if row["board_name"] in name_to_code]
 
-    data = intraday_series(
-        db, trade_date, board_type=None, cutoff=cutoff, limit=top, include_codes=hot_codes
-    )
-    if not data["series"]:
+    # 全天分钟刻度 + 全天曲线
+    full = intraday_series(db, trade_date, board_type=None, cutoff=None, limit=top, include_codes=hot_codes)
+    # 截止 11:30 / 15:00 的排行（用来定 Top 榜和人气的方向）
+    stopped = intraday_series(db, trade_date, board_type=None, cutoff=cutoff, limit=top, include_codes=hot_codes)
+    if not full["series"] or not stopped["series"]:
         return empty
 
-    series_by_code = {item["board_code"]: item for item in data["series"]}
+    slots = full["slots"]
+    cut_index = len(slots) - 1
+    cut_label = cutoff.strftime("%H:%M")
+    for index, label in enumerate(slots):
+        if label > cut_label:
+            cut_index = max(0, index - 1)
+            break
 
-    def last_value(item: dict) -> float:
-        for point in reversed(item["points"]):
+    series_by_code = {item["board_code"]: item for item in full["series"]}
+
+    def value_at(item: dict, index: int) -> float:
+        for position in range(min(index, len(item["points"]) - 1), -1, -1):
+            point = item["points"][position]
             if point and point.get("main_net") is not None:
                 return float(point["main_net"])
         return 0.0
 
     def pack(code: str) -> dict:
         item = series_by_code[code]
-        value = last_value(item)
+        points = [point["main_net"] if point else None for point in item["points"]]
+        if session == "am":
+            # 午盘：11:30 之后不画
+            points = [value if index <= cut_index else None for index, value in enumerate(points)]
         return {
             "board_code": code,
             "board_name": item["board_name"],
             "board_type": item["board_type"],
-            "main_net": value,
+            "main_net": value_at(item, cut_index),
             "hot": code in hot_codes,
-            "points": [point["main_net"] if point else None for point in item["points"]],
+            "points": points,
         }
 
-    inflow_codes = [row["board_code"] for row in data["rank"]["inflow"] if row["board_code"] in series_by_code]
-    outflow_codes = [row["board_code"] for row in data["rank"]["outflow"] if row["board_code"] in series_by_code]
+    inflow_codes = [row["board_code"] for row in stopped["rank"]["inflow"] if row["board_code"] in series_by_code]
+    outflow_codes = [row["board_code"] for row in stopped["rank"]["outflow"] if row["board_code"] in series_by_code]
 
-    # 人气板块：按当前净额正负，分别混进上面（流入）/ 下面（流出）面板
     for code in hot_codes:
         if code not in series_by_code:
             continue
-        value = last_value(series_by_code[code])
+        value = value_at(series_by_code[code], cut_index)
         if value >= 0 and code not in inflow_codes:
             inflow_codes.append(code)
         elif value < 0 and code not in outflow_codes:
             outflow_codes.append(code)
 
     return {
-        "trade_date": data["trade_date"],
+        "trade_date": full["trade_date"],
         "session": session,
-        "minute": data["minute"],
-        "slots": data["slots"],
+        "minute": stopped["minute"],
+        "slots": slots,
         "inflow": [pack(code) for code in inflow_codes],
         "outflow": [pack(code) for code in outflow_codes],
-        "hot": [{"rank": row["rank"], "board_code": row["board_code"], "board_name": row["board_name"], "hit_count": row["hit_count"]} for row in hot_rows],
+        "hot": [
+            {"rank": row["rank"], "board_code": row["board_code"], "board_name": row["board_name"], "hit_count": row["hit_count"]}
+            for row in hot_rows
+        ],
+        "animate_from": "11:30" if session == "pm" else "09:30",
     }
 
 

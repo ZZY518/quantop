@@ -81,6 +81,7 @@ let top = 10;
 let session = "pm";
 let tradeDate = "";
 let slots: string[] = [];
+let animateFrom = "09:30";
 let inflow: Series[] = [];
 let outflow: Series[] = [];
 let ready = false;
@@ -152,6 +153,7 @@ async function loadData(): Promise<void> {
   outflow = normalize(data.outflow || []);
   session = data.session === "am" ? "am" : "pm";
   tradeDate = data.trade_date || tradeDate;
+  animateFrom = (data as unknown as { animate_from?: string }).animate_from || (session === "am" ? "09:30" : "11:30");
   ready = slots.length > 0;
 }
 
@@ -323,8 +325,22 @@ function drawPanel(
     ctx.fillText(slots[Math.min(slots.length - 1, index)] || "", x, plot.bottom + 38);
   }
 
+  // 动画区间：午盘 09:30→11:30，收盘 11:30→15:00（刻度始终是全天）
+  let endIndex = 0;
+  for (const item of series) {
+    for (let i = item.points.length - 1; i >= 0; i -= 1) {
+      const candidate = item.points[i];
+      if (candidate != null && Number.isFinite(candidate)) {
+        if (i > endIndex) endIndex = i;
+        break;
+      }
+    }
+  }
+  const fromIndexRaw = slots.indexOf(animateFrom);
+  const startIndex = Math.max(0, Math.min(endIndex, fromIndexRaw >= 0 ? fromIndexRaw : 0));
+
   // 曲线
-  const head = progress * lastIndex;
+  const head = startIndex + progress * (endIndex - startIndex);
   const headIndex = Math.floor(head);
   const tail = head - headIndex;
   const heads: ({ x: number; y: number } | null)[] = series.map(() => null);
@@ -332,7 +348,7 @@ function drawPanel(
 
   series.forEach((item, seriesIndex) => {
     const color = palette[seriesIndex % palette.length];
-    const limit = progress >= 1 ? lastIndex : headIndex;
+    const limit = Math.max(startIndex, Math.min(endIndex, headIndex));
     ctx.strokeStyle = color;
     ctx.lineWidth = 3.2;
     ctx.lineJoin = "round";
@@ -361,7 +377,7 @@ function drawPanel(
       lastY = y;
       lastValue = value;
     }
-    if (progress < 1 && tail > 0 && lastValue != null) {
+    if (progress < 1 && tail > 0 && lastValue != null && headIndex < endIndex) {
       const next = item.points[Math.min(item.points.length - 1, headIndex + 1)];
       const base = item.points[headIndex] ?? lastValue;
       if (next != null && Number.isFinite(next)) {
