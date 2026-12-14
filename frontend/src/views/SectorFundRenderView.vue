@@ -15,8 +15,9 @@ type RawSeries = {
   board_code: string;
   board_name: string;
   board_type: string;
-  pct_change: number | null;
+  pct_change?: number | null;
   main_net: number | null;
+  hot?: boolean;
   points: (number | null)[];
 };
 
@@ -33,6 +34,7 @@ type Series = {
   board_code: string;
   board_name: string;
   pct_change: number | null;
+  hot: boolean;
   points: (number | null)[]; // 单位：亿
 };
 
@@ -131,10 +133,11 @@ function parseQuery(): void {
 }
 
 function normalize(list: RawSeries[]): Series[] {
-  return list.slice(0, top).map((item) => ({
+  return list.slice(0, top + 5).map((item) => ({
     board_code: item.board_code,
     board_name: item.board_name,
-    pct_change: item.pct_change,
+    pct_change: item.pct_change ?? null,
+    hot: Boolean(item.hot),
     points: item.points.map((value) => (value == null || !Number.isFinite(value) ? null : value / 100000000)),
   }));
 }
@@ -397,9 +400,20 @@ function drawPanel(
   // 末端小框 + 引导线（从动画第一帧就显示，引导线跟着曲线端点跑）
   const labelAlpha = 1;
   if (labelAlpha > 0) {
-    const boxH = 46;
     const boxX = plot.right + 24;
     const boxW = panel.x + panel.w - 24 - boxX;
+    // 槽位数量可能 >10（人气板块并进来），自适应压缩小框高度
+    const slotCount = Math.max(1, series.length);
+    const plotHeight = plot.bottom - plot.top;
+    let boxH = 46;
+    let extra = 8;
+    while (slotCount > 1 && slotCount * boxH + (slotCount - 1) * extra > plotHeight && boxH > 26) {
+      boxH -= 1;
+      if (boxH <= 40) extra = 6;
+      if (boxH <= 34) extra = 4;
+    }
+    const nameFontBase = Math.max(15, Math.min(27, Math.round(boxH * 0.58)));
+    const valueFontBase = Math.max(14, Math.min(24, Math.round(boxH * 0.52)));
 
     const rowsOf = series
       .map((item, index) => {
@@ -409,19 +423,31 @@ function drawPanel(
           name: item.board_name,
           value,
           color: palette[index % palette.length],
+          hot: item.hot,
           index,
           pointY: yOf(value),
           boxY: yOf(value),
         };
       })
-      .filter((row): row is { name: string; value: number; color: string; index: number; pointY: number; boxY: number } => row != null)
+      .filter(
+        (
+          row,
+        ): row is {
+          name: string;
+          value: number;
+          color: string;
+          hot: boolean;
+          index: number;
+          pointY: number;
+          boxY: number;
+        } => row != null,
+      )
       // 按当前净额从高到低排（跟曲线端点顺序一致，连线不会交叉）
       .sort((a, b) => b.value - a.value);
 
     // 小框位置固定（等距槽位，不随数值移动），只改槽位里的板块名/数值
-    const gap = boxH + 8;
-    const slotCount = Math.max(rowsOf.length, series.length);
-    const slotsHeight = slotCount * gap - 8;
+    const gap = boxH + extra;
+    const slotsHeight = slotCount * gap - extra;
     const startY = plot.top + Math.max(0, (plot.bottom - plot.top - slotsHeight) / 2) + boxH / 2;
     rowsOf.forEach((row, position) => {
       row.boxY = startY + position * gap;
@@ -452,14 +478,24 @@ function drawPanel(
       ctx.stroke();
 
       const valueText = formatSignedYi(row.value as number);
-      ctx.font = `700 24px ${FONT}`;
+      ctx.font = `700 ${valueFontBase}px ${FONT}`;
       const valueWidth = ctx.measureText(valueText).width;
       ctx.fillStyle = row.color;
       ctx.textAlign = "right";
       ctx.fillText(valueText, boxX + boxW - 12, row.boxY + 2);
 
-      const nameMax = boxW - 24 - valueWidth - 10;
-      let nameFont = 27;
+      // 人气板块：金色星标
+      let nameLeft = boxX + 12;
+      if (row.hot) {
+        ctx.font = `700 ${nameFontBase}px ${FONT}`;
+        ctx.fillStyle = themeKey === "dark" ? "#ffd166" : "#d97706";
+        ctx.textAlign = "left";
+        ctx.fillText("★", nameLeft, row.boxY + 2);
+        nameLeft += ctx.measureText("★").width + 4;
+      }
+
+      const nameMax = boxX + boxW - 12 - valueWidth - 10 - nameLeft;
+      let nameFont = nameFontBase;
       ctx.font = `600 ${nameFont}px ${FONT}`;
       let name = row.name;
       // 太长先去掉「概念/板块/指数」后缀，再缩字号，实在不行才截断
@@ -468,7 +504,7 @@ function drawPanel(
         if (trimmed.length >= 2) name = trimmed;
       }
       while (name.length > 1 && ctx.measureText(name).width > nameMax) {
-        if (nameFont > 16) {
+        if (nameFont > Math.max(12, nameFontBase - 8)) {
           nameFont -= 1;
           ctx.font = `600 ${nameFont}px ${FONT}`;
         } else {
@@ -477,7 +513,8 @@ function drawPanel(
       }
       ctx.textAlign = "left";
       ctx.fillStyle = row.color;
-      ctx.fillText(name, boxX + 12, row.boxY + 2);
+      ctx.textAlign = "left";
+      ctx.fillText(name, nameLeft, row.boxY + 2);
     }
     ctx.textBaseline = "alphabetic";
   }

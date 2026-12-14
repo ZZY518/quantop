@@ -67,6 +67,20 @@ def register_sector_fund_jobs(scheduler: BackgroundScheduler) -> None:
         misfire_grace_time=600,
     )
     for job_id, hour, minute, session in (
+        ("sector_fund_hot_am", 11, 31, "am"),
+        ("sector_fund_hot_pm", 15, 2, "pm"),
+    ):
+        scheduler.add_job(
+            _collect_sector_fund_hot,
+            CronTrigger(day_of_week="mon-fri", hour=hour, minute=minute, timezone="Asia/Shanghai"),
+            args=[session],
+            id=job_id,
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=600,
+        )
+    for job_id, hour, minute, session in (
         ("sector_fund_video_am", 11, 33, "am"),
         ("sector_fund_video_pm", 15, 4, "pm"),
     ):
@@ -101,6 +115,17 @@ def _collect_sector_fund() -> None:
             logger.info("sector fund collect: %s", result)
     except Exception:
         logger.exception("sector fund collect crashed")
+
+
+def _collect_sector_fund_hot(session: str) -> None:
+    """11:31 / 15:02 抓当日人气板块前五（东财个股人气榜聚合）。"""
+    from app.services.sector_fund_flow_service import collect_hot_boards
+
+    logger = logging.getLogger(__name__)
+    try:
+        logger.info("sector fund hot boards: %s", collect_hot_boards(session))
+    except Exception:
+        logger.exception("sector fund hot board collection crashed")
 
 
 def _render_sector_fund_videos(session: str) -> None:

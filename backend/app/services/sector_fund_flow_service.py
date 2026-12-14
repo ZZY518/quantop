@@ -13,7 +13,7 @@ from app.data_sources.tencent_board_fund_client import (
     TencentBoardFundClient,
     current_session_minute,
 )
-from app.models.sector_fund import SectorFundBoard, SectorFundMinute
+from app.models.sector_fund import SectorFundBoard, SectorFundHotBoard, SectorFundMinute
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +22,12 @@ BOARD_TYPE_LABELS = {"industry": "行业", "concept": "概念", "area": "地区"
 
 SESSION_CUTOFFS = {"am": time(11, 30), "pm": time(15, 0)}
 BOARD_DICT_TTL_DAYS = 7
+
+# 人气板块：东财个股人气榜 Top100 → 腾讯板块归属聚合
+HOT_RANK_LIMIT = 100
+HOT_BOARD_TOP = 5
+HOT_FETCH_WORKERS = 10
+TENCENT_PLATE_URL = "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/stockinfo/plateNew"
 
 
 def keep_days() -> int:
@@ -212,6 +218,148 @@ def purge_old_data(db: Session | None = None, days: int | None = None) -> dict:
             db.close()
 
 
+
+# --------------------------------------------------------------------- 人气板块
+
+
+def _tencent_code(symbol: str) -> str:
+    """000158.SZ -> sz000158"""
+    parts = str(symbol or "").split(".")
+    if len(parts) != 2:
+        return str(symbol or "").lower()
+    return f"{parts[1].lower()}{parts[0]}"
+
+
+def _boards_of_stock(session: "object", code: str) -> list[tuple[str, str, str]]:
+    try:
+        response = session.get(TENCENT_PLATE_URL, params={"code": code}, timeout=10)  # type: ignore[attr-defined]
+        if response.status_code != 200:
+            return []
+        data = response.json().get("data") or {}
+    except Exception:  # noqa: BLE001
+        return []
+    result: list[tuple[str, str, str]] = []
+    for key, board_type in (("concept", "concept"), ("plate", "industry"), ("area", "area")):
+        for item in data.get(key) or []:
+            board_id = str(item.get("id") or "")
+            name = str(item.get("name") or "")
+            if board_id and name:
+                result.append((board_id, name, board_type))
+    return result
+
+
+def collect_hot_boards(
+    session_name: str = "pm",
+    top: int = HOT_BOARD_TOP,
+    rank_limit: int = HOT_RANK_LIMIT,
+    now: datetime | None = None,
+) -> dict:
+    """东财个股人气榜 Top100 → 按腾讯板块归属计数 → 取前 N 个（剔除风格类噪声板块）。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import requests
+
+    from app.data_sources.eastmoney_hot_rank_client import EastmoneyHotRankClient
+    from app.services.concept_tag_service import _is_noise
+
+    local = local_now(now)
+    trade_date = local.date()
+
+    from app.core.database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        rows = EastmoneyHotRankClient().get_hot_rank(limit=rank_limit)
+        codes = [_tencent_code(row["symbol"]) for row in rows]
+        known = {
+            board.board_code: (board.board_name, board.board_type)
+            for board in db.scalars(select(SectorFundBoard)).all()
+        }
+
+        http = requests.Session()
+        http.trust_env = False
+        http.headers.update(
+            {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124 Safari/537.36",
+                "Referer": "https://gu.qq.com/",
+            }
+        )
+        with ThreadPoolExecutor(max_workers=HOT_FETCH_WORKERS) as pool:
+            boards_per_stock = list(pool.map(lambda code: _boards_of_stock(http, code), codes))
+
+        counts: dict[str, int] = {}
+        names: dict[str, str] = {}
+        for boards in boards_per_stock:
+            seen: set[str] = set()
+            for board_id, name, _board_type in boards:
+                if board_id in seen or _is_noise(name) or board_id not in known:
+                    continue
+                seen.add(board_id)
+                counts[board_id] = counts.get(board_id, 0) + 1
+                names[board_id] = known[board_id][0] or name
+
+        ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:top]
+
+        db.execute(
+            delete(SectorFundHotBoard).where(
+                SectorFundHotBoard.trade_date == trade_date,
+                SectorFundHotBoard.session == session_name,
+            )
+        )
+        for index, (board_code, hits) in enumerate(ranked, start=1):
+            board_name, board_type = known.get(board_code, (names.get(board_code, board_code), "concept"))
+            db.add(
+                SectorFundHotBoard(
+                    trade_date=trade_date,
+                    session=session_name,
+                    rank=index,
+                    board_code=board_code,
+                    board_name=board_name,
+                    board_type=board_type,
+                    hit_count=hits,
+                )
+            )
+        db.commit()
+        return {
+            "status": "collected",
+            "trade_date": trade_date.isoformat(),
+            "session": session_name,
+            "stocks": len(codes),
+            "boards": [
+                {"rank": index, "board_code": code, "board_name": names.get(code, code), "hits": hits}
+                for index, (code, hits) in enumerate(ranked, start=1)
+            ],
+        }
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        logger.exception("hot board collection failed")
+        return {"status": "failed", "reason": f"{type(exc).__name__}: {exc}"}
+    finally:
+        db.close()
+
+
+def latest_hot_boards(db: Session, trade_date: date, session_name: str, limit: int = HOT_BOARD_TOP) -> list[dict]:
+    rows = db.scalars(
+        select(SectorFundHotBoard)
+        .where(
+            SectorFundHotBoard.trade_date == trade_date,
+            SectorFundHotBoard.session == session_name,
+        )
+        .order_by(SectorFundHotBoard.rank)
+        .limit(limit)
+    ).all()
+    return [
+        {
+            "rank": row.rank,
+            "board_code": row.board_code,
+            "board_name": row.board_name,
+            "board_type": row.board_type,
+            "hit_count": row.hit_count,
+        }
+        for row in rows
+    ]
+
+
 # --------------------------------------------------------------------- 查询
 
 
@@ -297,8 +445,9 @@ def intraday_series(
     codes: list[str] | None = None,
     cutoff: time | None = None,
     limit: int = 10,
+    include_codes: list[str] | None = None,
 ) -> dict:
-    """日内资金曲线：默认取最新一分钟净额 Top N（流入 + 流出）。"""
+    """日内资金曲线：默认取最新一分钟净额 Top N（流入 + 流出），include_codes 里的板块一定包含。"""
     if trade_date is None:
         trade_date = db.scalar(select(func.max(SectorFundMinute.trade_date)))
     if trade_date is None:
@@ -308,7 +457,8 @@ def intraday_series(
     selected = [row["board_code"] for row in rank["inflow"] + rank["outflow"]]
     if codes:
         selected = list(dict.fromkeys([*codes, *selected]))
-    selected = selected[: limit * 2] if codes else selected
+    if include_codes:
+        selected = list(dict.fromkeys([*selected, *include_codes]))
 
     slots = _board_slots(db, trade_date, cutoff)
     slot_labels = [slot.strftime("%H:%M") for slot in slots]
@@ -362,7 +512,7 @@ def intraday_series(
 
 
 def video_payload(db: Session, trade_date: date | None, session: str = "pm", top: int = 10) -> dict:
-    """给渲染页用的数据：上半场（11:30）/ 全天（15:00）的 Top 流入流出曲线。"""
+    """给渲染页用的数据：上半场（11:30）/ 全天（15:00）的 Top 流入流出曲线 + 人气板块。"""
     cutoff = SESSION_CUTOFFS.get(session, SESSION_CUTOFFS["pm"])
     if trade_date is None:
         trade_date = db.scalar(select(func.max(SectorFundMinute.trade_date)))
@@ -373,44 +523,64 @@ def video_payload(db: Session, trade_date: date | None, session: str = "pm", top
         "slots": [],
         "inflow": [],
         "outflow": [],
+        "hot": [],
     }
     if trade_date is None:
         return empty
 
-    data = intraday_series(db, trade_date, board_type=None, cutoff=cutoff, limit=top)
+    hot_rows = latest_hot_boards(db, trade_date, session)
+    if not hot_rows:
+        collect_hot_boards(session, now=datetime.combine(trade_date, datetime.min.time(), SHANGHAI_TZ))
+        hot_rows = latest_hot_boards(db, trade_date, session)
+    hot_codes = [row["board_code"] for row in hot_rows]
+
+    data = intraday_series(
+        db, trade_date, board_type=None, cutoff=cutoff, limit=top, include_codes=hot_codes
+    )
     if not data["series"]:
         return empty
 
-    def pack(item: dict, rank_row: dict) -> dict:
-        points = [point["main_net"] if point else None for point in item["points"]]
+    series_by_code = {item["board_code"]: item for item in data["series"]}
+
+    def last_value(item: dict) -> float:
+        for point in reversed(item["points"]):
+            if point and point.get("main_net") is not None:
+                return float(point["main_net"])
+        return 0.0
+
+    def pack(code: str) -> dict:
+        item = series_by_code[code]
+        value = last_value(item)
         return {
-            "board_code": item["board_code"],
+            "board_code": code,
             "board_name": item["board_name"],
             "board_type": item["board_type"],
-            "pct_change": rank_row.get("pct_change"),
-            "main_net": rank_row.get("main_net"),
-            "points": points,
+            "main_net": value,
+            "hot": code in hot_codes,
+            "points": [point["main_net"] if point else None for point in item["points"]],
         }
 
-    series_by_code = {item["board_code"]: item for item in data["series"]}
-    inflow = [
-        pack(series_by_code[row["board_code"]], row)
-        for row in data["rank"]["inflow"]
-        if row["board_code"] in series_by_code
-    ]
-    outflow = [
-        pack(series_by_code[row["board_code"]], row)
-        for row in data["rank"]["outflow"]
-        if row["board_code"] in series_by_code
-    ]
+    inflow_codes = [row["board_code"] for row in data["rank"]["inflow"] if row["board_code"] in series_by_code]
+    outflow_codes = [row["board_code"] for row in data["rank"]["outflow"] if row["board_code"] in series_by_code]
+
+    # 人气板块：按当前净额正负，分别混进上面（流入）/ 下面（流出）面板
+    for code in hot_codes:
+        if code not in series_by_code:
+            continue
+        value = last_value(series_by_code[code])
+        if value >= 0 and code not in inflow_codes:
+            inflow_codes.append(code)
+        elif value < 0 and code not in outflow_codes:
+            outflow_codes.append(code)
 
     return {
         "trade_date": data["trade_date"],
         "session": session,
         "minute": data["minute"],
         "slots": data["slots"],
-        "inflow": inflow,
-        "outflow": outflow,
+        "inflow": [pack(code) for code in inflow_codes],
+        "outflow": [pack(code) for code in outflow_codes],
+        "hot": [{"rank": row["rank"], "board_code": row["board_code"], "board_name": row["board_name"], "hit_count": row["hit_count"]} for row in hot_rows],
     }
 
 

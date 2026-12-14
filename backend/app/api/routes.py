@@ -1316,6 +1316,23 @@ def get_sector_fund_intraday(
     return intraday_series(db, trade_date, board_type or None, None, cutoff_time, limit)
 
 
+@router.get("/market/sector-funds/hot")
+def get_sector_fund_hot(
+    trade_date: date | None = None,
+    session: str = "pm",
+    limit: int = Query(default=5, ge=1, le=10),
+    db: Session = Depends(get_db),
+):
+    from app.services.sector_fund_flow_service import latest_hot_boards, local_now
+
+    target_date = trade_date or local_now().date()
+    return {
+        "trade_date": target_date.isoformat(),
+        "session": session if session in {"am", "pm"} else "pm",
+        "boards": latest_hot_boards(db, target_date, session if session in {"am", "pm"} else "pm", limit),
+    }
+
+
 @router.get("/market/sector-funds/rank")
 def get_sector_fund_rank(
     trade_date: date | None = None,

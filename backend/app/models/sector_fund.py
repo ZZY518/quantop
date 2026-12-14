@@ -61,3 +61,22 @@ class SectorFundMinute(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
 
     __mapper_args__ = {"eager_defaults": True}
+
+
+class SectorFundHotBoard(Base):
+    """当日人气板块快照：东财个股人气榜 Top100 聚合到腾讯板块（按命中家数排序）。"""
+
+    __tablename__ = "sector_fund_hot_board"
+    __table_args__ = (
+        UniqueConstraint("trade_date", "session", "rank", name="uq_sector_fund_hot_board_slot"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    trade_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    session: Mapped[str] = mapped_column(String(8), nullable=False, default="pm")
+    rank: Mapped[int] = mapped_column(Integer, nullable=False)
+    board_code: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    board_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    board_type: Mapped[str] = mapped_column(String(16), nullable=False, default="concept")
+    hit_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    captured_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
