@@ -167,11 +167,11 @@ def _render_sector_fund_videos(session: str) -> None:
 
 
 def _purge_sector_fund() -> None:
-    from app.services.sector_fund_flow_service import purge_old_data
+    from app.services.sector_fund_flow_service import purge_inactive_boards, purge_old_data
 
     logger = logging.getLogger(__name__)
     try:
-        logger.info("sector fund purge: %s", purge_old_data())
+        logger.info("sector fund purge: %s | %s", purge_old_data(), purge_inactive_boards())
     except Exception:
         logger.exception("sector fund purge failed")
 

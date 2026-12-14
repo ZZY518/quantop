@@ -79,10 +79,34 @@ def ensure_board_dictionary(
     if boards and not force and not stale:
         return boards
 
+    from app.models.domain import Asset
+    from app.services.concept_tag_service import _is_noise
+
     scanned = client.scan_boards()
+    # 个股反查补全：腾讯概念 id 有 0204xxxx / 02GNxxxx 这种非连续编码，只靠代码段扫描会漏
+    try:
+        stock_codes = [
+            f"{symbol.split('.')[1].lower()}{symbol.split('.')[0]}"
+            for symbol in db.scalars(select(Asset.symbol).where(Asset.market == "CN")).all()
+            if "." in symbol
+        ]
+        extra = client.scan_boards_from_stocks(stock_codes)
+        seen_codes = {item["board_code"] for item in scanned}
+        scanned = [*scanned, *[item for item in extra if item["board_code"] not in seen_codes]]
+        logger.info("board dictionary scan: %s from quotes + %s from stocks", len(seen_codes), len(extra))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("stock-based board scan failed: %s", exc)
+
     if not scanned:
         logger.warning("board dictionary scan returned nothing; keeping existing %s boards", len(boards))
         return boards
+    # 风格/资金类噪声板块不采（融资融券、深股通、昨日高振幅…）
+    scanned = [item for item in scanned if not _is_noise(item["board_name"])]
+
+    scanned_codes = {item["board_code"] for item in scanned}
+    for code, board in boards.items():
+        if code not in scanned_codes and board.active:
+            board.active = False
 
     created = 0
     for item in scanned:
@@ -449,6 +473,28 @@ def latest_hot_boards(db: Session, trade_date: date, session_name: str, limit: i
         }
         for row in rows
     ]
+
+
+
+def purge_inactive_boards(db: Session | None = None) -> dict:
+    """删掉已下线（噪声/消失）板块的分钟数据。"""
+    owned = db is None
+    if db is None:
+        from app.core.database import SessionLocal
+
+        db = SessionLocal()
+    try:
+        active_codes = list(db.scalars(select(SectorFundBoard.board_code).where(SectorFundBoard.active)).all())
+        if not active_codes:
+            return {"status": "skipped", "reason": "no active boards"}
+        result = db.execute(
+            delete(SectorFundMinute).where(SectorFundMinute.board_code.not_in(active_codes))
+        )
+        db.commit()
+        return {"status": "purged_inactive", "deleted": result.rowcount or 0}
+    finally:
+        if owned:
+            db.close()
 
 
 # --------------------------------------------------------------------- 查询

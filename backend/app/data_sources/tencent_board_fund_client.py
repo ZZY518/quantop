@@ -14,6 +14,7 @@ SHANGHAI_TZ = timezone(timedelta(hours=8))
 
 QT_URL = "https://qt.gtimg.cn/q="
 FUND_URL = "https://proxy.finance.qq.com/cgi/cgi-bin/fundflow/hsfundtab"
+PLATE_URL = "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/stockinfo/plateNew"
 
 # 腾讯板块代码（pt + 8 位）分区段
 BOARD_RANGES: dict[str, tuple[str, int, int]] = {
@@ -124,6 +125,41 @@ class TencentBoardFundClient:
         for text in (self._fetch_quotes(chunk) for chunk in chunks):
             for item in self._parse_quotes(text, ""):
                 result[item["board_code"]] = item
+        return result
+
+
+    def scan_boards_from_stocks(self, stock_codes: list[str]) -> list[dict]:
+        """用个股所属板块反查腾讯板块字典（覆盖 0204xxxx / 02GNxxxx 这类非连续编码）。"""
+        boards: dict[str, dict] = {}
+        if not stock_codes:
+            return []
+        with ThreadPoolExecutor(max_workers=self.workers) as pool:
+            for items in pool.map(self._boards_of_stock, stock_codes):
+                for board_code, board_name, board_type in items:
+                    if board_code in boards:
+                        continue
+                    boards[board_code] = {
+                        "board_code": board_code,
+                        "board_name": board_name,
+                        "board_type": board_type,
+                    }
+        return list(boards.values())
+
+    def _boards_of_stock(self, stock_code: str) -> list[tuple[str, str, str]]:
+        try:
+            response = self.session.get(PLATE_URL, params={"code": stock_code}, timeout=self.timeout)
+            if response.status_code != 200:
+                return []
+            data = response.json().get("data") or {}
+        except (requests.RequestException, ValueError):
+            return []
+        result: list[tuple[str, str, str]] = []
+        for key, board_type in (("concept", "concept"), ("plate", "industry"), ("area", "area")):
+            for item in data.get(key) or []:
+                board_code = str(item.get("id") or "")
+                board_name = str(item.get("name") or "").strip()
+                if board_code and board_name:
+                    result.append((board_code, board_name, board_type))
         return result
 
     # ------------------------------------------------------------------ 分钟资金流
