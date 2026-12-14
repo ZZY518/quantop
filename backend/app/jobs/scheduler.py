@@ -31,10 +31,16 @@ def load_scheduler_jobs(scheduler: BackgroundScheduler) -> None:
 
 
 def register_sector_fund_jobs(scheduler: BackgroundScheduler) -> None:
-    """板块资金流：交易时段每 5 分钟采集（接口返回整条分钟序列），11:30 / 15:00 出视频。"""
+    """板块资金流：交易时段每分钟采集一次落库，11:30 / 15:00 后出视频。"""
+    interval = 1
+    try:
+        interval = max(1, min(30, int(os.getenv("QUANTOP_SECTOR_FUND_INTERVAL_MINUTES", "1"))))
+    except ValueError:
+        interval = 1
+    minute_expr = "*" if interval == 1 else f"*/{interval}"
     scheduler.add_job(
         _collect_sector_fund,
-        CronTrigger(day_of_week="mon-fri", hour="9-11,13-15", minute="*/5", timezone="Asia/Shanghai"),
+        CronTrigger(day_of_week="mon-fri", hour="9-11,13-15", minute=minute_expr, timezone="Asia/Shanghai"),
         id="sector_fund_intraday",
         replace_existing=True,
         coalesce=True,
