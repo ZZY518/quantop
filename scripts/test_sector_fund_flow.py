@@ -181,10 +181,10 @@ class SectorFundServiceTest(unittest.TestCase):
         self.assertEqual(morning["animate_from"], "09:30")
         self.assertEqual(morning["inflow"][0]["points"], [100.0, 160.0, None])
 
-        # 收盘：全天数据，动画从 11:30 接着走
+        # 收盘：全天数据，动画从 09:30 开始画（20s）
         full = service.video_payload(self.db, trade_date, "pm", 5)
         self.assertEqual(full["minute"], "15:00")
-        self.assertEqual(full["animate_from"], "11:30")
+        self.assertEqual(full["animate_from"], "09:30")
         self.assertEqual(full["outflow"][0]["points"], [-50.0, -70.0, -90.0])
 
         filtered = service.intraday_series(self.db, trade_date, "industry", None, None, 5)

@@ -896,7 +896,8 @@ def video_payload(db: Session, trade_date: date | None, session: str = "pm", top
             {"rank": row["rank"], "board_code": row["board_code"], "board_name": row["board_name"], "hit_count": row["hit_count"]}
             for row in hot_rows
         ],
-        "animate_from": "11:30" if session == "pm" else "09:30",
+        # 收盘版也从 09:30 开始画（全天 20s）
+        "animate_from": "09:30",
     }
 
 
