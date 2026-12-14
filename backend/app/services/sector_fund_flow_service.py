@@ -903,7 +903,67 @@ def video_payload(db: Session, trade_date: date | None, session: str = "pm", top
     }
     hot_codes = [name_to_code[row["board_name"]] for row in hot_rows if row["board_name"] in name_to_code]
     watch_codes = [code for code in resolve_watch_codes(db, trade_date, source, cutoff) if code in name_to_code.values()]
-    include_codes = list(dict.fromkeys([*hot_codes, *watch_codes]))
+
+    # 截止时刻的全量主力净额：定 Top 榜方向 + 人气/关注并入后的两侧条数对齐
+    cutoff_minute = _latest_minute(db, trade_date, None, cutoff, source)
+    cutoff_values: dict[str, float] = {}
+    if cutoff_minute is not None:
+        cutoff_values = {
+            code: float(value)
+            for code, value in db.execute(
+                select(SectorFundMinute.board_code, SectorFundMinute.main_net).where(
+                    SectorFundMinute.trade_date == trade_date,
+                    SectorFundMinute.source == source,
+                    SectorFundMinute.minute == cutoff_minute,
+                    SectorFundMinute.main_net.is_not(None),
+                )
+            ).all()
+        }
+
+    # 只保留当天有分钟序列的板块，避免补齐时挑到没有曲线的空板块
+    known_codes = {
+        code
+        for (code,) in db.execute(
+            select(SectorFundMinute.board_code)
+            .where(SectorFundMinute.trade_date == trade_date, SectorFundMinute.source == source)
+            .distinct()
+        ).all()
+    }
+    cutoff_values = {code: value for code, value in cutoff_values.items() if code in known_codes}
+    ranked_desc = sorted(cutoff_values, key=lambda code: -cutoff_values[code])
+    positives = [code for code in ranked_desc if cutoff_values[code] >= 0]
+    negatives = [code for code in ranked_desc if cutoff_values[code] < 0]
+    inflow_list = positives[:top]
+    outflow_list = negatives[-top:][::-1]
+
+    # 人气/关注板块按当前净额正负并入对应面板（不都压在某一侧）
+    for code in [*hot_codes, *watch_codes]:
+        if code not in cutoff_values:
+            continue
+        if cutoff_values[code] >= 0:
+            if code not in inflow_list:
+                inflow_list.append(code)
+        elif code not in outflow_list:
+            outflow_list.append(code)
+
+    # 两侧条数对齐：短的一侧用后续排名补齐，避免「人气/关注全在流出」导致 14 vs 10
+    target = max(len(inflow_list), len(outflow_list))
+    used = set(inflow_list) | set(outflow_list)
+    for code in positives:
+        if len(inflow_list) >= target:
+            break
+        if code not in used:
+            inflow_list.append(code)
+            used.add(code)
+    for code in reversed(negatives):
+        if len(outflow_list) >= target:
+            break
+        if code not in used:
+            outflow_list.append(code)
+            used.add(code)
+    inflow_list.sort(key=lambda code: -cutoff_values[code])
+    outflow_list.sort(key=lambda code: cutoff_values[code])
+    include_codes = list(dict.fromkeys([*inflow_list, *outflow_list]))
 
     # 全天分钟刻度 + 全天曲线
     full = intraday_series(db, trade_date, board_type=None, cutoff=None, limit=top, include_codes=include_codes)
@@ -945,17 +1005,8 @@ def video_payload(db: Session, trade_date: date | None, session: str = "pm", top
             "points": points,
         }
 
-    inflow_codes = [row["board_code"] for row in stopped["rank"]["inflow"] if row["board_code"] in series_by_code]
-    outflow_codes = [row["board_code"] for row in stopped["rank"]["outflow"] if row["board_code"] in series_by_code]
-
-    for code in [*hot_codes, *watch_codes]:
-        if code not in series_by_code:
-            continue
-        value = value_at(series_by_code[code], cut_index)
-        if value >= 0 and code not in inflow_codes:
-            inflow_codes.append(code)
-        elif value < 0 and code not in outflow_codes:
-            outflow_codes.append(code)
+    inflow_codes = [code for code in inflow_list if code in series_by_code]
+    outflow_codes = [code for code in outflow_list if code in series_by_code]
 
     return {
         "trade_date": full["trade_date"],
