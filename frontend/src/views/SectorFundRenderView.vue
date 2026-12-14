@@ -218,7 +218,7 @@ function drawPanel(
 
   const plot = {
     left: panel.x + 128,
-    right: panel.x + panel.w - 208,
+    right: panel.x + panel.w - 246,
     top: panel.y + 104,
     bottom: panel.y + panel.h - 66,
   };
@@ -368,9 +368,13 @@ function drawPanel(
     ctx.fillText(slots[labelIndex] || "", x + (x > plot.right - 90 ? -8 : 8), plot.top - 12);
   }
 
-  // 末端标签
+  // 末端小框 + 引导线
   const labelAlpha = clamp((progress - 0.92) / 0.08, 0, 1);
   if (labelAlpha > 0) {
+    const boxH = 34;
+    const boxX = plot.right + 26;
+    const boxW = panel.x + panel.w - 24 - boxX;
+
     const rowsOf = series
       .map((item, index) => {
         let value: number | null = null;
@@ -381,33 +385,71 @@ function drawPanel(
             break;
           }
         }
-        return { name: item.board_name, value, color: palette[index % palette.length], y: 0 };
+        return { name: item.board_name, value, color: palette[index % palette.length], pointY: 0, boxY: 0 };
       })
       .filter((row) => row.value != null)
-      .map((row) => ({ ...row, y: yOf(row.value as number) }))
-      .sort((a, b) => a.y - b.y);
+      .map((row) => ({ ...row, pointY: yOf(row.value as number), boxY: yOf(row.value as number) }))
+      .sort((a, b) => a.pointY - b.pointY);
 
-    const gap = 46;
-    let previous = plot.top - 14;
+    // 小框上下错开，避免重叠
+    const gap = boxH + 10;
+    let previous = plot.top - boxH / 2;
     for (const row of rowsOf) {
-      if (row.y < previous + gap) row.y = previous + gap;
-      previous = row.y;
+      if (row.boxY < previous) row.boxY = previous;
+      previous = row.boxY + gap;
     }
-    const overflow = previous - plot.bottom;
+    const overflow = previous - gap / 2 - plot.bottom;
     if (overflow > 0) {
-      for (const row of rowsOf) row.y -= overflow;
+      for (const row of rowsOf) row.boxY -= overflow;
     }
 
-    ctx.globalAlpha = alpha * labelAlpha;
-    ctx.textAlign = "left";
+    // 引导线（细线：曲线端点 → 小框左边缘）
+    ctx.globalAlpha = alpha * labelAlpha * 0.9;
     for (const row of rowsOf) {
-      ctx.fillStyle = row.color;
-      ctx.font = `600 21px ${FONT}`;
-      ctx.fillText(row.name, plot.right + 18, row.y + 4);
-      ctx.fillStyle = theme.muted;
-      ctx.font = `500 19px ${FONT}`;
-      ctx.fillText(formatYi(row.value as number), plot.right + 18, row.y + 28);
+      ctx.strokeStyle = row.color;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(plot.right, row.pointY);
+      ctx.lineTo(boxX - 12, row.pointY);
+      ctx.lineTo(boxX - 2, row.boxY);
+      ctx.stroke();
     }
+
+    // 小框
+    ctx.globalAlpha = alpha * labelAlpha;
+    ctx.textBaseline = "middle";
+    for (const row of rowsOf) {
+      roundRect(ctx, boxX, row.boxY - boxH / 2, boxW, boxH, 9);
+      ctx.fillStyle = themeKey === "dark" ? "rgba(12, 22, 38, 0.94)" : "rgba(255, 255, 255, 0.97)";
+      ctx.fill();
+      ctx.strokeStyle = row.color;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      const valueText = formatYi(row.value as number);
+      ctx.font = `500 18px ${FONT}`;
+      const valueWidth = ctx.measureText(valueText).width;
+      ctx.fillStyle = theme.muted;
+      ctx.textAlign = "right";
+      ctx.fillText(valueText, boxX + boxW - 10, row.boxY + 1);
+
+      const nameMax = boxW - 20 - valueWidth - 10;
+      let nameFont = 19;
+      ctx.font = `600 ${nameFont}px ${FONT}`;
+      let name = row.name;
+      while (name.length > 1 && ctx.measureText(name).width > nameMax) {
+        if (nameFont > 15) {
+          nameFont -= 2;
+          ctx.font = `600 ${nameFont}px ${FONT}`;
+        } else {
+          name = name.slice(0, -1);
+        }
+      }
+      ctx.textAlign = "left";
+      ctx.fillStyle = row.color;
+      ctx.fillText(name, boxX + 10, row.boxY + 1);
+    }
+    ctx.textBaseline = "alphabetic";
   }
 
   ctx.restore();

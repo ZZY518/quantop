@@ -4,6 +4,7 @@ from datetime import date, datetime
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 
 from app.core.database import SessionLocal
 from app.models.scheduler_config import SchedulerConfig
@@ -31,27 +32,25 @@ def load_scheduler_jobs(scheduler: BackgroundScheduler) -> None:
 
 
 def register_sector_fund_jobs(scheduler: BackgroundScheduler) -> None:
-    """板块资金流：交易时段每分钟采集落库（默认 60s 一轮），11:30 / 15:00 后出视频。"""
-    interval_seconds = 60
+    """板块资金流：交易时段每 90s 采集落库，11:30 / 15:00 后出视频。"""
+    interval_seconds = 90
     try:
-        interval_seconds = max(1, min(600, int(os.getenv("QUANTOP_SECTOR_FUND_INTERVAL_SECONDS", "60"))))
+        interval_seconds = max(1, min(3600, int(os.getenv("QUANTOP_SECTOR_FUND_INTERVAL_SECONDS", "90"))))
     except ValueError:
-        interval_seconds = 60
-    if interval_seconds < 60:
-        minute_expr: object = "*"
-        second_expr: object = f"*/{interval_seconds}"
-    else:
-        minute_expr = f"*/{interval_seconds // 60}"
-        second_expr = None
-    scheduler.add_job(
-        _collect_sector_fund,
-        CronTrigger(
+        interval_seconds = 90
+    if interval_seconds % 60 == 0:
+        trigger: object = CronTrigger(
             day_of_week="mon-fri",
             hour="9-11,13-15",
-            minute=minute_expr,
-            second=second_expr,
+            minute=f"*/{interval_seconds // 60}",
             timezone="Asia/Shanghai",
-        ),
+        )
+    else:
+        # 非整分钟（如 90s）只能用 IntervalTrigger，交易时段由 is_collection_time 过滤
+        trigger = IntervalTrigger(seconds=interval_seconds, timezone="Asia/Shanghai")
+    scheduler.add_job(
+        _collect_sector_fund,
+        trigger,
         id="sector_fund_intraday",
         replace_existing=True,
         coalesce=True,
@@ -98,7 +97,8 @@ def _collect_sector_fund() -> None:
     logger = logging.getLogger(__name__)
     try:
         result = collect_intraday()
-        logger.info("sector fund collect: %s", result)
+        if result.get("status") != "skipped":
+            logger.info("sector fund collect: %s", result)
     except Exception:
         logger.exception("sector fund collect crashed")
 
