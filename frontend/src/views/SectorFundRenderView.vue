@@ -170,6 +170,31 @@ function drawBackground(ctx: CanvasRenderingContext2D, theme: (typeof THEMES)[ke
   glow.addColorStop(1, "rgba(64,140,255,0)");
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, 700);
+
+  // 细网格
+  ctx.save();
+  ctx.strokeStyle = themeKey === "dark" ? "rgba(120,160,210,0.05)" : "rgba(20,33,61,0.04)";
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= W; x += 60) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, H);
+    ctx.stroke();
+  }
+  for (let y = 0; y <= H; y += 60) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 四角暗角
+  const vignette = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.78);
+  vignette.addColorStop(0, "rgba(0,0,0,0)");
+  vignette.addColorStop(1, themeKey === "dark" ? "rgba(0,0,0,0.45)" : "rgba(15,23,42,0.10)");
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, W, H);
 }
 
 function drawHeader(
@@ -232,12 +257,38 @@ function drawPanel(
   ctx.save();
   ctx.globalAlpha = alpha;
 
+  ctx.save();
+  ctx.shadowColor = themeKey === "dark" ? "rgba(0,0,0,0.55)" : "rgba(15,23,42,0.16)";
+  ctx.shadowBlur = 34;
+  ctx.shadowOffsetY = 14;
   roundRect(ctx, panel.x, panel.y, panel.w, panel.h, 30);
   ctx.fillStyle = theme.panel;
   ctx.fill();
+  ctx.restore();
+
+  const panelGradient = ctx.createLinearGradient(0, panel.y, 0, panel.y + panel.h);
+  panelGradient.addColorStop(0, themeKey === "dark" ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.75)");
+  panelGradient.addColorStop(0.4, "rgba(255,255,255,0)");
+  roundRect(ctx, panel.x, panel.y, panel.w, panel.h, 30);
+  ctx.fillStyle = panelGradient;
+  ctx.fill();
+
+  roundRect(ctx, panel.x, panel.y, panel.w, panel.h, 30);
   ctx.strokeStyle = theme.panelEdge;
   ctx.lineWidth = 2;
   ctx.stroke();
+
+  // 顶部细高光
+  ctx.save();
+  roundRect(ctx, panel.x, panel.y, panel.w, panel.h, 30);
+  ctx.clip();
+  const topLight = ctx.createLinearGradient(panel.x, panel.y, panel.x + panel.w, panel.y);
+  topLight.addColorStop(0, "rgba(255,255,255,0)");
+  topLight.addColorStop(0.5, themeKey === "dark" ? "rgba(140,190,255,0.55)" : "rgba(37,99,235,0.35)");
+  topLight.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = topLight;
+  ctx.fillRect(panel.x, panel.y, panel.w, 2);
+  ctx.restore();
 
   ctx.textAlign = "left";
   ctx.fillStyle = theme.text;
@@ -354,68 +405,118 @@ function drawPanel(
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
 
-    let started = false;
     let lastX = 0;
     let lastY = 0;
     let lastValue: number | null = null;
-    ctx.beginPath();
-    for (let index = 0; index <= limit; index += 1) {
+    const segments: { x: number; y: number }[][] = [];
+    let current: { x: number; y: number }[] = [];
+    for (let index = startIndex; index <= limit; index += 1) {
       const value = item.points[index];
       if (value == null || !Number.isFinite(value)) {
-        started = false;
+        if (current.length) {
+          segments.push(current);
+          current = [];
+        }
         continue;
       }
       const x = xOf(index);
       const y = yOf(value);
-      if (!started) {
-        ctx.moveTo(x, y);
-        started = true;
-      } else {
-        ctx.lineTo(x, y);
-      }
+      current.push({ x, y });
       lastX = x;
       lastY = y;
       lastValue = value;
     }
-    if (progress < 1 && tail > 0 && lastValue != null && headIndex < endIndex) {
+    if (current.length) segments.push(current);
+
+    if (progress < 1 && tail > 0 && lastValue != null && headIndex < endIndex && segments.length) {
       const next = item.points[Math.min(item.points.length - 1, headIndex + 1)];
       const base = item.points[headIndex] ?? lastValue;
       if (next != null && Number.isFinite(next)) {
         const value = base + (next - base) * tail;
         lastX = xOf(head);
         lastY = yOf(value);
-        ctx.lineTo(lastX, lastY);
+        segments[segments.length - 1].push({ x: lastX, y: lastY });
         lastValue = value;
       }
     }
+
+    // 平滑折线 + 发光
+    ctx.save();
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 12;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3.2;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    for (const seg of segments) {
+      if (seg.length === 0) continue;
+      ctx.moveTo(seg[0].x, seg[0].y);
+      if (seg.length === 1) {
+        ctx.lineTo(seg[0].x + 0.01, seg[0].y);
+        continue;
+      }
+      for (let i = 1; i < seg.length - 1; i += 1) {
+        const midX = (seg[i].x + seg[i + 1].x) / 2;
+        const midY = (seg[i].y + seg[i + 1].y) / 2;
+        ctx.quadraticCurveTo(seg[i].x, seg[i].y, midX, midY);
+      }
+      ctx.lineTo(seg[seg.length - 1].x, seg[seg.length - 1].y);
+    }
     ctx.stroke();
+    ctx.restore();
 
     if (lastValue != null) {
+      // 端点光点
+      ctx.save();
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 18;
       ctx.beginPath();
-      ctx.arc(lastX, lastY, 5, 0, Math.PI * 2);
+      ctx.arc(lastX, lastY, 5.5, 0, Math.PI * 2);
       ctx.fillStyle = color;
+      ctx.fill();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(lastX, lastY, 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = themeKey === "dark" ? "rgba(255,255,255,0.92)" : "#ffffff";
       ctx.fill();
       heads[seriesIndex] = { x: lastX, y: lastY };
       curValues[seriesIndex] = lastValue;
     }
   });
 
-  // 时间游标
+  // 时间游标：发光柱 + 时间胶囊
   if (progress < 1) {
     const x = xOf(head);
-    ctx.strokeStyle = theme.axis;
-    ctx.setLineDash([5, 7]);
-    ctx.lineWidth = 1.5;
+    const cursorGradient = ctx.createLinearGradient(x - 14, 0, x + 14, 0);
+    const accent = themeKey === "dark" ? "rgba(120,190,255,0.30)" : "rgba(37,99,235,0.16)";
+    cursorGradient.addColorStop(0, "rgba(0,0,0,0)");
+    cursorGradient.addColorStop(0.5, accent);
+    cursorGradient.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = cursorGradient;
+    ctx.fillRect(x - 14, plot.top, 28, plot.bottom - plot.top);
+
+    ctx.strokeStyle = themeKey === "dark" ? "rgba(150,205,255,0.75)" : "rgba(37,99,235,0.55)";
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(x, plot.top);
     ctx.lineTo(x, plot.bottom);
     ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = theme.muted;
-    ctx.font = `600 22px ${FONT}`;
-    ctx.textAlign = x > plot.right - 90 ? "right" : "left";
+
     const labelIndex = Math.min(slots.length - 1, Math.round(head));
-    ctx.fillText(slots[labelIndex] || "", x + (x > plot.right - 90 ? -8 : 8), plot.top - 12);
+    const timeText = slots[labelIndex] || "";
+    ctx.font = `700 22px ${FONT}`;
+    const chipWidth = ctx.measureText(timeText).width + 26;
+    const chipHeight = 34;
+    const chipX = Math.min(plot.right - chipWidth, Math.max(plot.left, x - chipWidth / 2));
+    const chipY = plot.top - chipHeight - 10;
+    roundRect(ctx, chipX, chipY, chipWidth, chipHeight, 12);
+    ctx.fillStyle = themeKey === "dark" ? "rgba(64,140,255,0.92)" : "rgba(37,99,235,0.92)";
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+    ctx.fillText(timeText, chipX + chipWidth / 2, chipY + 24);
+    ctx.textAlign = "left";
   }
 
   // 末端小框 + 引导线（从动画第一帧就显示，引导线跟着曲线端点跑）
@@ -448,6 +549,7 @@ function drawPanel(
           index,
           pointY: yOf(value),
           boxY: yOf(value),
+          rank: 0,
         };
       })
       .filter(
@@ -461,6 +563,7 @@ function drawPanel(
           index: number;
           pointY: number;
           boxY: number;
+          rank: number;
         } => row != null,
       )
       // 按当前净额从高到低排（跟曲线端点顺序一致，连线不会交叉）
@@ -472,6 +575,7 @@ function drawPanel(
     const startY = plot.top + Math.max(0, (plot.bottom - plot.top - slotsHeight) / 2) + boxH / 2;
     rowsOf.forEach((row, position) => {
       row.boxY = startY + position * gap;
+      row.rank = position + 1;
     });
 
     // 引导线：曲线端点 → 小框左边缘（直线，端点随动画推进）
@@ -490,12 +594,35 @@ function drawPanel(
     // 小框
     ctx.globalAlpha = alpha * labelAlpha;
     ctx.textBaseline = "middle";
+    const medal = (rank: number): string | null => {
+      if (rank > 3) return null;
+      if (themeKey === "dark") return ["#ffd166", "#d7e1ef", "#e0a06a"][rank - 1];
+      return ["#c98a00", "#7d8ca3", "#b4671f"][rank - 1];
+    };
     for (const row of rowsOf) {
+      // 阴影底
+      ctx.save();
+      ctx.shadowColor = themeKey === "dark" ? "rgba(0,0,0,0.45)" : "rgba(15,23,42,0.18)";
+      ctx.shadowBlur = 14;
+      ctx.shadowOffsetY = 5;
       roundRect(ctx, boxX, row.boxY - boxH / 2, boxW, boxH, 12);
       ctx.fillStyle = themeKey === "dark" ? "rgba(12, 22, 38, 0.94)" : "rgba(255, 255, 255, 0.97)";
       ctx.fill();
-      ctx.strokeStyle = row.color;
-      ctx.lineWidth = 2;
+      ctx.restore();
+
+      // 左侧色条
+      ctx.save();
+      roundRect(ctx, boxX, row.boxY - boxH / 2, boxW, boxH, 12);
+      ctx.clip();
+      ctx.fillStyle = row.color;
+      ctx.fillRect(boxX, row.boxY - boxH / 2, 7, boxH);
+      ctx.restore();
+
+      // 边框：前三名金银铜加粗
+      const medalColor = medal(row.rank);
+      ctx.strokeStyle = medalColor || row.color;
+      ctx.lineWidth = medalColor ? 2.6 : 1.6;
+      roundRect(ctx, boxX, row.boxY - boxH / 2, boxW, boxH, 12);
       ctx.stroke();
 
       const valueText = formatSignedYi(row.value as number);
@@ -506,7 +633,7 @@ function drawPanel(
       ctx.fillText(valueText, boxX + boxW - 12, row.boxY + 2);
 
       // 人气板块：金色星标
-      let nameLeft = boxX + 12;
+      let nameLeft = boxX + 16;
       if (row.hot) {
         ctx.font = `700 ${nameFontBase}px ${FONT}`;
         ctx.fillStyle = themeKey === "dark" ? "#ffd166" : "#d97706";
