@@ -639,6 +639,27 @@ def primary_source(db: Session, trade_date: date | None) -> str:
 
 
 
+
+DEFAULT_ALIASES = {
+    "存储器": "存储",
+    "共封装光模块(CPO）": "CPO",
+    "共封装光模块(CPO)": "CPO",
+    "共封装光学(CPO)": "CPO",
+}
+
+
+def display_board_name(name: str) -> str:
+    """展示用板块名（太长的官方名换成短名）。env: QUANTOP_SECTOR_FUND_ALIASES="原名=显示名,原名2=显示名2" """
+    aliases = dict(DEFAULT_ALIASES)
+    raw = os.getenv("QUANTOP_SECTOR_FUND_ALIASES", "")
+    for pair in raw.split(","):
+        if "=" in pair:
+            key, value = pair.split("=", 1)
+            if key.strip() and value.strip():
+                aliases[key.strip()] = value.strip()
+    return aliases.get(name, name)
+
+
 def watch_keywords() -> list[str]:
     """常驻关注板块（不管排名都画）：env 逗号分隔关键词。"""
     raw = os.getenv("QUANTOP_SECTOR_FUND_WATCH", "CPO,存储,国产算力")
@@ -741,7 +762,7 @@ def latest_rank(
     def serialize(row: SectorFundMinute) -> dict:
         return {
             "board_code": row.board_code,
-            "board_name": row.board_name,
+            "board_name": display_board_name(row.board_name),
             "board_type": row.board_type,
             "minute": row.minute.strftime("%H:%M"),
             "pct_change": float(row.pct_change) if row.pct_change is not None else None,
@@ -814,7 +835,7 @@ def intraday_series(
             row.board_code,
             {
                 "board_code": row.board_code,
-                "board_name": row.board_name,
+                "board_name": display_board_name(row.board_name),
                 "board_type": row.board_type,
                 "points": [None] * len(slots),
             },
@@ -916,7 +937,7 @@ def video_payload(db: Session, trade_date: date | None, session: str = "pm", top
             points = [value if index <= cut_index else None for index, value in enumerate(points)]
         return {
             "board_code": code,
-            "board_name": item["board_name"],
+            "board_name": display_board_name(item["board_name"]),
             "board_type": item["board_type"],
             "main_net": value_at(item, cut_index),
             "hot": code in hot_codes,
