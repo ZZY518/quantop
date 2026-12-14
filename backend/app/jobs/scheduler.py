@@ -31,12 +31,12 @@ def load_scheduler_jobs(scheduler: BackgroundScheduler) -> None:
 
 
 def register_sector_fund_jobs(scheduler: BackgroundScheduler) -> None:
-    """板块资金流：交易时段按秒级间隔采集落库（默认 5s 一轮），11:30 / 15:00 后出视频。"""
-    interval_seconds = 5
+    """板块资金流：交易时段按秒级间隔采集落库（默认 10s 一轮），11:30 / 15:00 后出视频。"""
+    interval_seconds = 10
     try:
-        interval_seconds = max(1, min(600, int(os.getenv("QUANTOP_SECTOR_FUND_INTERVAL_SECONDS", "5"))))
+        interval_seconds = max(1, min(600, int(os.getenv("QUANTOP_SECTOR_FUND_INTERVAL_SECONDS", "10"))))
     except ValueError:
-        interval_seconds = 5
+        interval_seconds = 10
     if interval_seconds < 60:
         minute_expr: object = "*"
         second_expr: object = f"*/{interval_seconds}"
