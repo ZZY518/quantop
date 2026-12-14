@@ -58,6 +58,7 @@ class SectorFundMinute(Base):
     small_net: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
     main_in: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
     main_out: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="tencent")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
 
     __mapper_args__ = {"eager_defaults": True}

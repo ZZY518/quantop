@@ -134,70 +134,162 @@ def ensure_board_dictionary(
     return boards
 
 
+def _ensure_ths_boards(db: Session, rows: list[dict]) -> dict[str, SectorFundBoard]:
+    """同花顺板块（按名字建字典，code = THS-名字）。"""
+    boards = {board.board_code: board for board in db.scalars(select(SectorFundBoard)).all()}
+    created = 0
+    for row in rows:
+        board = boards.get(row["board_code"])
+        if board is None:
+            board = SectorFundBoard(
+                board_code=row["board_code"],
+                board_name=row["board_name"],
+                board_type=row["board_type"],
+                source="ths",
+                active=True,
+            )
+            db.add(board)
+            boards[row["board_code"]] = board
+            created += 1
+        else:
+            if board.board_name != row["board_name"]:
+                board.board_name = row["board_name"]
+            if board.board_type != row["board_type"]:
+                board.board_type = row["board_type"]
+            if board.source != "ths":
+                board.source = "ths"
+            board.active = True
+    if created:
+        db.commit()
+    return boards
+
+
+def _write_minute_rows(
+    db: Session, trade_date: date, slot: time, rows: list[dict]
+) -> int:
+    existing = {
+        (row[0], row[1])
+        for row in db.execute(
+            select(SectorFundMinute.board_code, SectorFundMinute.minute).where(
+                SectorFundMinute.trade_date == trade_date, SectorFundMinute.minute == slot
+            )
+        ).all()
+    }
+    payload: list[dict] = []
+    for row in rows:
+        if (row["board_code"], slot) in existing:
+            continue
+        payload.append(
+            {
+                "board_code": row["board_code"],
+                "board_name": row["board_name"],
+                "board_type": row["board_type"],
+                "trade_date": trade_date,
+                "minute": slot,
+                "price": row.get("price"),
+                "pct_change": row.get("pct_change"),
+                "main_net": row.get("main_net"),
+                "super_net": row.get("super_net"),
+                "big_net": row.get("big_net"),
+                "normal_net": row.get("normal_net"),
+                "small_net": row.get("small_net"),
+                "main_in": row.get("main_in"),
+                "main_out": row.get("main_out"),
+                "source": row.get("source", "ths"),
+                "created_at": datetime.utcnow(),
+            }
+        )
+    if not payload:
+        return 0
+    for start in range(0, len(payload), 2000):
+        db.bulk_insert_mappings(SectorFundMinute, payload[start : start + 2000])
+    db.commit()
+    return len(payload)
+
+
 def collect_intraday(
     now: datetime | None = None,
     force: bool = False,
     client: TencentBoardFundClient | None = None,
 ) -> dict:
-    """抓取全部板块的当日分钟级资金流（接口自带分钟序列，落库去重）。"""
+    """板块分钟资金流：优先同花顺（净额口径，名字与人气榜一致），失败回退腾讯（五档）。"""
     local = local_now(now)
     slot = current_session_minute(local)
     if slot is None and not force:
         return {"status": "skipped", "reason": "outside trading session", "at": local.isoformat()}
+    if slot is None:
+        slot = local.time().replace(second=0, microsecond=0)
 
     from app.core.database import SessionLocal
 
-    client = client or TencentBoardFundClient(workers=collect_workers())
     db = SessionLocal()
     try:
+        # ---- 1) 同花顺 ----
+        try:
+            from app.data_sources.ths_board_fund_client import ThsBoardFundClient
+
+            rows = ThsBoardFundClient().get_board_fund_flow()
+            if rows:
+                _ensure_ths_boards(db, rows)
+                for row in rows:
+                    row["source"] = "ths"
+                inserted = _write_minute_rows(db, local.date(), slot, rows)
+                return {
+                    "status": "collected",
+                    "source": "ths",
+                    "at": local.isoformat(),
+                    "trade_date": local.date().isoformat(),
+                    "boards": len(rows),
+                    "inserted": inserted,
+                }
+            logger.warning("ths board fund flow returned no rows, falling back to tencent")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("ths board fund flow failed (%s), falling back to tencent", exc)
+
+        # ---- 2) 腾讯兜底（五档 + 全天分钟序列）----
+        client = client or TencentBoardFundClient(workers=collect_workers())
         boards = ensure_board_dictionary(db, client)
         if not boards:
             return {"status": "failed", "reason": "empty board dictionary"}
 
-        codes = [board.board_code for board in boards.values() if board.active]
+        ths_by_name = {
+            board.board_name: board.board_code
+            for board in boards.values()
+            if board.board_code.startswith("THS-")
+        }
+
+        codes = [board.board_code for board in boards.values() if board.active and not board.board_code.startswith("THS-")]
         quotes = client.get_quotes(codes)
-        pre_closes = {
-            code: item["pre_close"] for code, item in quotes.items() if item.get("pre_close")
-        }
-        name_map = {
-            code: item["board_name"] for code, item in quotes.items() if item.get("board_name")
-        }
+        pre_closes = {code: item["pre_close"] for code, item in quotes.items() if item.get("pre_close")}
+        name_map = {code: item["board_name"] for code, item in quotes.items() if item.get("board_name")}
 
         series_map = client.get_boards_series(codes)
         if not series_map:
             return {"status": "failed", "reason": "no board series returned"}
 
         trade_date = max(item["trade_date"] for item in series_map.values())
-        existing = {
-            (row[0], row[1])
-            for row in db.execute(
-                select(SectorFundMinute.board_code, SectorFundMinute.minute).where(
-                    SectorFundMinute.trade_date == trade_date
-                )
-            ).all()
-        }
 
-        rows: list[dict] = []
-        for code, payload in series_map.items():
+        rows_out: list[dict] = []
+        for code, payload_series in series_map.items():
             board = boards.get(code)
             if board is None:
                 continue
+            name = name_map.get(code) or board.board_name
+            # 同花顺也有同名板块时，落到同花顺的 code 上，避免两个口径重复
+            target_code = ths_by_name.get(name, code)
             pre_close = pre_closes.get(code)
-            for point in payload["points"]:
+            for point in payload_series["points"]:
                 if slot is not None and point["minute"] > slot:
-                    continue
-                if (code, point["minute"]) in existing:
                     continue
                 price = point.get("price")
                 pct_change = None
                 if price is not None and pre_close:
                     pct_change = (price / pre_close - 1) * 100
-                rows.append(
+                rows_out.append(
                     {
-                        "board_code": code,
-                        "board_name": name_map.get(code) or board.board_name,
+                        "board_code": target_code,
+                        "board_name": name,
                         "board_type": board.board_type,
-                        "trade_date": trade_date,
                         "minute": point["minute"],
                         "price": price,
                         "pct_change": pct_change,
@@ -208,25 +300,55 @@ def collect_intraday(
                         "small_net": point.get("small_net"),
                         "main_in": point.get("main_in"),
                         "main_out": point.get("main_out"),
-                        "created_at": datetime.utcnow(),
+                        "source": "tencent",
                     }
                 )
 
-        if rows:
-            decimal_rows = [
-                {key: (Decimal(str(value)) if isinstance(value, float) else value) for key, value in row.items()}
-                for row in rows
+        inserted = 0
+        if rows_out:
+            existing = {
+                (row[0], row[1])
+                for row in db.execute(
+                    select(SectorFundMinute.board_code, SectorFundMinute.minute).where(
+                        SectorFundMinute.trade_date == trade_date
+                    )
+                ).all()
+            }
+            payload = [
+                {
+                    "board_code": row["board_code"],
+                    "board_name": row["board_name"],
+                    "board_type": row["board_type"],
+                    "trade_date": trade_date,
+                    "minute": row["minute"],
+                    "price": row["price"],
+                    "pct_change": row["pct_change"],
+                    "main_net": row["main_net"],
+                    "super_net": row["super_net"],
+                    "big_net": row["big_net"],
+                    "normal_net": row["normal_net"],
+                    "small_net": row["small_net"],
+                    "main_in": row["main_in"],
+                    "main_out": row["main_out"],
+                    "source": "tencent",
+                    "created_at": datetime.utcnow(),
+                }
+                for row in rows_out
+                if (row["board_code"], row["minute"]) not in existing
             ]
-            for start in range(0, len(decimal_rows), 2000):
-                db.bulk_insert_mappings(SectorFundMinute, decimal_rows[start : start + 2000])
-            db.commit()
+            if payload:
+                for index in range(0, len(payload), 2000):
+                    db.bulk_insert_mappings(SectorFundMinute, payload[index : index + 2000])
+                db.commit()
+                inserted = len(payload)
 
         return {
             "status": "collected",
+            "source": "tencent",
             "at": local.isoformat(),
             "trade_date": trade_date.isoformat(),
             "boards": len(series_map),
-            "inserted": len(rows),
+            "inserted": inserted,
         }
     except Exception as exc:  # noqa: BLE001
         db.rollback()
@@ -500,6 +622,26 @@ def purge_inactive_boards(db: Session | None = None) -> dict:
 # --------------------------------------------------------------------- 查询
 
 
+
+def primary_source(db: Session, trade_date: date | None) -> str:
+    """同一交易日以数据更多的口径为准（同花顺优先，腾讯兜底）。"""
+    if trade_date is None:
+        return "ths"
+    ths_rows = db.scalar(
+        select(func.count()).select_from(SectorFundMinute).where(
+            SectorFundMinute.trade_date == trade_date, SectorFundMinute.source == "ths"
+        )
+    ) or 0
+    tx_rows = db.scalar(
+        select(func.count()).select_from(SectorFundMinute).where(
+            SectorFundMinute.trade_date == trade_date, SectorFundMinute.source == "tencent"
+        )
+    ) or 0
+    if ths_rows == 0 and tx_rows == 0:
+        return "ths"
+    return "ths" if ths_rows >= tx_rows else "tencent"
+
+
 def available_dates(db: Session, limit: int = 20) -> list[date]:
     rows = db.scalars(
         select(SectorFundMinute.trade_date)
@@ -510,8 +652,12 @@ def available_dates(db: Session, limit: int = 20) -> list[date]:
     return list(rows)
 
 
-def _latest_minute(db: Session, trade_date: date, board_type: str | None, cutoff: time | None) -> time | None:
+def _latest_minute(
+    db: Session, trade_date: date, board_type: str | None, cutoff: time | None, source: str | None = None
+) -> time | None:
     stmt = select(func.max(SectorFundMinute.minute)).where(SectorFundMinute.trade_date == trade_date)
+    if source:
+        stmt = stmt.where(SectorFundMinute.source == source)
     if board_type:
         stmt = stmt.where(SectorFundMinute.board_type == board_type)
     if cutoff is not None:
@@ -532,12 +678,15 @@ def latest_rank(
     if trade_date is None:
         return {"trade_date": None, "minute": None, "inflow": [], "outflow": []}
 
-    minute = _latest_minute(db, trade_date, board_type, cutoff)
+    source = primary_source(db, trade_date)
+    minute = _latest_minute(db, trade_date, board_type, cutoff, source)
     if minute is None:
         return {"trade_date": trade_date.isoformat(), "minute": None, "inflow": [], "outflow": []}
 
     stmt = select(SectorFundMinute).where(
-        SectorFundMinute.trade_date == trade_date, SectorFundMinute.minute == minute
+        SectorFundMinute.trade_date == trade_date,
+        SectorFundMinute.minute == minute,
+        SectorFundMinute.source == source,
     )
     if board_type:
         stmt = stmt.where(SectorFundMinute.board_type == board_type)
@@ -568,8 +717,11 @@ def latest_rank(
     }
 
 
-def _board_slots(db: Session, trade_date: date, cutoff: time | None) -> list[time]:
-    stmt = select(SectorFundMinute.minute).where(SectorFundMinute.trade_date == trade_date).distinct()
+def _board_slots(db: Session, trade_date: date, cutoff: time | None, source: str | None = None) -> list[time]:
+    stmt = select(SectorFundMinute.minute).where(SectorFundMinute.trade_date == trade_date)
+    if source:
+        stmt = stmt.where(SectorFundMinute.source == source)
+    stmt = stmt.distinct()
     if cutoff is not None:
         stmt = stmt.where(SectorFundMinute.minute <= cutoff)
     return sorted(db.scalars(stmt).all())
@@ -590,6 +742,7 @@ def intraday_series(
     if trade_date is None:
         return {"trade_date": None, "minute": None, "slots": [], "series": [], "rank": None}
 
+    source = primary_source(db, trade_date)
     rank = latest_rank(db, trade_date, board_type, cutoff, limit)
     selected = [row["board_code"] for row in rank["inflow"] + rank["outflow"]]
     if codes:
@@ -597,12 +750,14 @@ def intraday_series(
     if include_codes:
         selected = list(dict.fromkeys([*selected, *include_codes]))
 
-    slots = _board_slots(db, trade_date, cutoff)
+    slots = _board_slots(db, trade_date, cutoff, source)
     slot_labels = [slot.strftime("%H:%M") for slot in slots]
     index_of = {slot: idx for idx, slot in enumerate(slots)}
 
     stmt = select(SectorFundMinute).where(
-        SectorFundMinute.trade_date == trade_date, SectorFundMinute.board_code.in_(selected)
+        SectorFundMinute.trade_date == trade_date,
+        SectorFundMinute.board_code.in_(selected),
+        SectorFundMinute.source == source,
     )
     if cutoff is not None:
         stmt = stmt.where(SectorFundMinute.minute <= cutoff)
@@ -669,7 +824,22 @@ def video_payload(db: Session, trade_date: date | None, session: str = "pm", top
     if not hot_rows:
         collect_hot_boards(session, now=datetime.combine(trade_date, datetime.min.time(), SHANGHAI_TZ))
         hot_rows = latest_hot_boards(db, trade_date, session)
-    hot_codes = [row["board_code"] for row in hot_rows]
+
+    # 人气板块按「名字」对齐到当前口径的板块 code（同花顺 / 腾讯两套 code 不通用）
+    source = primary_source(db, trade_date)
+    name_to_code = {
+        row[0]: row[1]
+        for row in db.execute(
+            select(SectorFundMinute.board_name, SectorFundMinute.board_code)
+            .where(SectorFundMinute.trade_date == trade_date, SectorFundMinute.source == source)
+            .distinct()
+        ).all()
+    }
+    hot_codes = [
+        name_to_code.get(row["board_name"], row["board_code"])
+        for row in hot_rows
+        if name_to_code.get(row["board_name"], row["board_code"]) in name_to_code.values()
+    ] or [name_to_code.get(row["board_name"], "") for row in hot_rows if row["board_name"] in name_to_code]
 
     data = intraday_series(
         db, trade_date, board_type=None, cutoff=cutoff, limit=top, include_codes=hot_codes
