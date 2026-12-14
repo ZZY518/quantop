@@ -32,11 +32,11 @@ def keep_days() -> int:
 
 
 def collect_workers() -> int:
-    """并发抓取线程数：5s 一轮时用 16 个线程才能在窗口内跑完。"""
+    """并发抓取线程数（保守默认 8，避免对腾讯造成压力；可用 env 调）。"""
     try:
-        return max(1, min(32, int(os.getenv("QUANTOP_SECTOR_FUND_WORKERS", "16"))))
+        return max(1, min(32, int(os.getenv("QUANTOP_SECTOR_FUND_WORKERS", "8"))))
     except ValueError:
-        return 16
+        return 8
 
 
 def local_now(now: datetime | None = None) -> datetime:
