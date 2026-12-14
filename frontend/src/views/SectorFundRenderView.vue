@@ -613,12 +613,12 @@ function drawPanel(
     });
 
     // 引导线：曲线端点 → 小框左边缘（直线，端点随动画推进）
-    ctx.globalAlpha = alpha * labelAlpha * 0.92;
+    ctx.globalAlpha = alpha * labelAlpha * 0.85;
     for (const row of rowsOf) {
       const tip = heads[row.index];
       if (!tip) continue;
       ctx.strokeStyle = row.color;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.moveTo(tip.x, tip.y);
       ctx.lineTo(boxX - 4, row.boxY);
