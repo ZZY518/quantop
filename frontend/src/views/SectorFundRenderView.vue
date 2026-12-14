@@ -200,11 +200,15 @@ function drawHeader(
   ctx.fillText(suffix, startX + dateWidth, 200);
 
   ctx.textAlign = "center";
+  ctx.fillStyle = theme.muted;
+  ctx.font = `500 26px ${FONT}`;
+  ctx.fillText("公开历史数据不构成投资建议", W / 2, 250);
+
   ctx.strokeStyle = theme.axis;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(120, 234);
-  ctx.lineTo(W - 120, 234);
+  ctx.moveTo(120, 282);
+  ctx.lineTo(W - 120, 282);
   ctx.stroke();
   ctx.restore();
 }
@@ -554,8 +558,8 @@ function drawFrame(progress: number): void {
 
   drawHeader(ctx, theme, introAlpha);
 
-  const panelA: Panel = { x: 44, y: 244, w: W - 88, h: 728 };
-  const panelB: Panel = { x: 44, y: 996, w: W - 88, h: 728 };
+  const panelA: Panel = { x: 44, y: 296, w: W - 88, h: 716 };
+  const panelB: Panel = { x: 44, y: 1028, w: W - 88, h: 716 };
   const cutoffLabel = session === "am" ? "11:30" : "15:00";
 
   drawPanel(ctx, theme, panelA, "主力净流入 TOP" + top, `截止 ${cutoffLabel}`, inflow, theme.inflow, plot, introAlpha);
@@ -566,9 +570,7 @@ function drawFrame(progress: number): void {
   ctx.textAlign = "center";
   ctx.fillStyle = theme.muted;
   ctx.font = `500 24px ${FONT}`;
-  ctx.fillText("数据来源：腾讯财经 · 主力净额 = 超大单 + 大单", W / 2, 1776);
-  ctx.font = `500 22px ${FONT}`;
-  ctx.fillText("历史数据不构成投资建议", W / 2, 1820);
+  ctx.fillText("数据来源：同花顺财经（腾讯财经兜底）", W / 2, 1808);
   ctx.restore();
   void seconds;
 }
