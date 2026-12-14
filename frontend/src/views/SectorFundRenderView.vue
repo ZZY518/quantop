@@ -175,19 +175,33 @@ function drawHeader(
   ctx.globalAlpha = alpha;
   ctx.textAlign = "center";
   ctx.fillStyle = theme.text;
-  ctx.font = `700 66px ${FONT}`;
-  ctx.fillText("板块资金流向", W / 2, 138);
+  ctx.font = `700 64px ${FONT}`;
+  ctx.fillText("板块资金流向", W / 2, 132);
 
   const sessionLabel = session === "am" ? "午盘 11:30" : "收盘 15:00";
-  ctx.fillStyle = theme.muted;
-  ctx.font = `500 30px ${FONT}`;
-  ctx.fillText(`${tradeDate} · ${sessionLabel}`, W / 2, 196);
+  const suffix = `  ·  ${sessionLabel}`;
+  // 日期单独放大加粗，跟盘别小字连在一起
+  ctx.font = `800 48px ${FONT}`;
+  const dateText = tradeDate || "";
+  const dateWidth = ctx.measureText(dateText).width;
+  ctx.font = `600 30px ${FONT}`;
+  const suffixWidth = ctx.measureText(suffix).width;
+  const startX = (W - (dateWidth + suffixWidth)) / 2;
 
+  ctx.textAlign = "left";
+  ctx.font = `800 48px ${FONT}`;
+  ctx.fillStyle = theme.text;
+  ctx.fillText(dateText, startX, 202);
+  ctx.font = `600 30px ${FONT}`;
+  ctx.fillStyle = theme.muted;
+  ctx.fillText(suffix, startX + dateWidth, 200);
+
+  ctx.textAlign = "center";
   ctx.strokeStyle = theme.axis;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(120, 224);
-  ctx.lineTo(W - 120, 224);
+  ctx.moveTo(120, 234);
+  ctx.lineTo(W - 120, 234);
   ctx.stroke();
   ctx.restore();
 }
