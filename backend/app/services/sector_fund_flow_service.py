@@ -31,6 +31,14 @@ def keep_days() -> int:
         return 30
 
 
+def collect_workers() -> int:
+    """并发抓取线程数：5s 一轮时用 16 个线程才能在窗口内跑完。"""
+    try:
+        return max(1, min(32, int(os.getenv("QUANTOP_SECTOR_FUND_WORKERS", "16"))))
+    except ValueError:
+        return 16
+
+
 def local_now(now: datetime | None = None) -> datetime:
     return (now or datetime.now(SHANGHAI_TZ)).astimezone(SHANGHAI_TZ)
 
@@ -98,7 +106,7 @@ def collect_intraday(
 
     from app.core.database import SessionLocal
 
-    client = client or TencentBoardFundClient()
+    client = client or TencentBoardFundClient(workers=collect_workers())
     db = SessionLocal()
     try:
         boards = ensure_board_dictionary(db, client)

@@ -31,21 +31,32 @@ def load_scheduler_jobs(scheduler: BackgroundScheduler) -> None:
 
 
 def register_sector_fund_jobs(scheduler: BackgroundScheduler) -> None:
-    """板块资金流：交易时段每分钟采集一次落库，11:30 / 15:00 后出视频。"""
-    interval = 1
+    """板块资金流：交易时段按秒级间隔采集落库（默认 5s 一轮），11:30 / 15:00 后出视频。"""
+    interval_seconds = 5
     try:
-        interval = max(1, min(30, int(os.getenv("QUANTOP_SECTOR_FUND_INTERVAL_MINUTES", "1"))))
+        interval_seconds = max(1, min(600, int(os.getenv("QUANTOP_SECTOR_FUND_INTERVAL_SECONDS", "5"))))
     except ValueError:
-        interval = 1
-    minute_expr = "*" if interval == 1 else f"*/{interval}"
+        interval_seconds = 5
+    if interval_seconds < 60:
+        minute_expr: object = "*"
+        second_expr: object = f"*/{interval_seconds}"
+    else:
+        minute_expr = f"*/{interval_seconds // 60}"
+        second_expr = None
     scheduler.add_job(
         _collect_sector_fund,
-        CronTrigger(day_of_week="mon-fri", hour="9-11,13-15", minute=minute_expr, timezone="Asia/Shanghai"),
+        CronTrigger(
+            day_of_week="mon-fri",
+            hour="9-11,13-15",
+            minute=minute_expr,
+            second=second_expr,
+            timezone="Asia/Shanghai",
+        ),
         id="sector_fund_intraday",
         replace_existing=True,
         coalesce=True,
         max_instances=1,
-        misfire_grace_time=180,
+        misfire_grace_time=max(2, min(180, interval_seconds - 1)),
     )
     scheduler.add_job(
         _collect_sector_fund,
