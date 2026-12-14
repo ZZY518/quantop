@@ -639,6 +639,55 @@ def primary_source(db: Session, trade_date: date | None) -> str:
     return "ths" if ths_minutes >= tx_minutes else "tencent"
 
 
+
+def watch_keywords() -> list[str]:
+    """常驻关注板块（不管排名都画）：env 逗号分隔关键词。"""
+    raw = os.getenv("QUANTOP_SECTOR_FUND_WATCH", "CPO,存储,国产算力")
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+def watch_boards_per_keyword() -> int:
+    try:
+        return max(1, min(5, int(os.getenv("QUANTOP_SECTOR_FUND_WATCH_PER_KEYWORD", "1"))))
+    except ValueError:
+        return 1
+
+
+def resolve_watch_codes(db: Session, trade_date: date, source: str, cutoff: time) -> list[str]:
+    """按关键词找板块；取每个关键词当前净额绝对值最大的若干个。"""
+    keywords = watch_keywords()
+    if not keywords:
+        return []
+    minute = _latest_minute(db, trade_date, None, cutoff, source)
+    if minute is None:
+        return []
+    rows = db.execute(
+        select(SectorFundMinute.board_code, SectorFundMinute.board_name, SectorFundMinute.main_net).where(
+            SectorFundMinute.trade_date == trade_date,
+            SectorFundMinute.source == source,
+            SectorFundMinute.minute == minute,
+        )
+    ).all()
+    catalogue = [
+        (code, name, float(value))
+        for code, name, value in rows
+        if value is not None and name
+    ]
+
+    per_keyword = watch_boards_per_keyword()
+    picked: list[str] = []
+    for keyword in keywords:
+        matches = [item for item in catalogue if keyword in item[1]]
+        if not matches and len(keyword) >= 4:
+            tokens = [keyword[index : index + 2] for index in range(0, len(keyword), 2)]
+            matches = [item for item in catalogue if any(token and token in item[1] for token in tokens)]
+        matches.sort(key=lambda item: -abs(item[2]))
+        for code, _name, _value in matches[:per_keyword]:
+            if code not in picked:
+                picked.append(code)
+    return picked
+
+
 def available_dates(db: Session, limit: int = 20) -> list[date]:
     rows = db.scalars(
         select(SectorFundMinute.trade_date)
@@ -833,11 +882,13 @@ def video_payload(db: Session, trade_date: date | None, session: str = "pm", top
         ).all()
     }
     hot_codes = [name_to_code[row["board_name"]] for row in hot_rows if row["board_name"] in name_to_code]
+    watch_codes = [code for code in resolve_watch_codes(db, trade_date, source, cutoff) if code in name_to_code.values()]
+    include_codes = list(dict.fromkeys([*hot_codes, *watch_codes]))
 
     # 全天分钟刻度 + 全天曲线
-    full = intraday_series(db, trade_date, board_type=None, cutoff=None, limit=top, include_codes=hot_codes)
+    full = intraday_series(db, trade_date, board_type=None, cutoff=None, limit=top, include_codes=include_codes)
     # 截止 11:30 / 15:00 的排行（用来定 Top 榜和人气的方向）
-    stopped = intraday_series(db, trade_date, board_type=None, cutoff=cutoff, limit=top, include_codes=hot_codes)
+    stopped = intraday_series(db, trade_date, board_type=None, cutoff=cutoff, limit=top, include_codes=include_codes)
     if not full["series"] or not stopped["series"]:
         return empty
 
@@ -870,13 +921,14 @@ def video_payload(db: Session, trade_date: date | None, session: str = "pm", top
             "board_type": item["board_type"],
             "main_net": value_at(item, cut_index),
             "hot": code in hot_codes,
+            "watch": code in watch_codes,
             "points": points,
         }
 
     inflow_codes = [row["board_code"] for row in stopped["rank"]["inflow"] if row["board_code"] in series_by_code]
     outflow_codes = [row["board_code"] for row in stopped["rank"]["outflow"] if row["board_code"] in series_by_code]
 
-    for code in hot_codes:
+    for code in [*hot_codes, *watch_codes]:
         if code not in series_by_code:
             continue
         value = value_at(series_by_code[code], cut_index)

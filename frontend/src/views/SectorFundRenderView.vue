@@ -18,6 +18,7 @@ type RawSeries = {
   pct_change?: number | null;
   main_net: number | null;
   hot?: boolean;
+  watch?: boolean;
   points: (number | null)[];
 };
 
@@ -35,6 +36,7 @@ type Series = {
   board_name: string;
   pct_change: number | null;
   hot: boolean;
+  watch: boolean;
   points: (number | null)[]; // 单位：亿
 };
 
@@ -140,6 +142,7 @@ function normalize(list: RawSeries[]): Series[] {
     board_name: item.board_name,
     pct_change: item.pct_change ?? null,
     hot: Boolean(item.hot),
+    watch: Boolean(item.watch),
     points: item.points.map((value) => (value == null || !Number.isFinite(value) ? null : value / 100000000)),
   }));
 }
@@ -580,6 +583,7 @@ function drawPanel(
           value,
           color: palette[index % palette.length],
           hot: item.hot,
+          watch: item.watch,
           index,
           pointY: yOf(toAxis(value)),
           boxY: yOf(toAxis(value)),
@@ -594,6 +598,7 @@ function drawPanel(
           value: number;
           color: string;
           hot: boolean;
+          watch: boolean;
           index: number;
           pointY: number;
           boxY: number;
@@ -666,15 +671,21 @@ function drawPanel(
       ctx.textAlign = "right";
       ctx.fillText(valueText, boxX + boxW - 12, row.boxY + 2);
 
-      // 人气板块：金色星标
+      // 人气板块：金色 ★；常驻关注板块：蓝色 ◆
       let nameLeft = boxX + 16;
+      ctx.font = `700 ${nameFontBase}px ${FONT}`;
+      ctx.textAlign = "left";
       if (row.hot) {
-        ctx.font = `700 ${nameFontBase}px ${FONT}`;
         ctx.fillStyle = themeKey === "dark" ? "#ffd166" : "#d97706";
-        ctx.textAlign = "left";
         ctx.fillText("★", nameLeft, row.boxY + 2);
-        nameLeft += ctx.measureText("★").width + 4;
+        nameLeft += ctx.measureText("★").width + 3;
       }
+      if (row.watch) {
+        ctx.fillStyle = themeKey === "dark" ? "#6cb6ff" : "#1c7ed6";
+        ctx.fillText("◆", nameLeft, row.boxY + 2);
+        nameLeft += ctx.measureText("◆").width + 3;
+      }
+      if (row.hot || row.watch) nameLeft += 2;
 
       const nameMax = boxX + boxW - 12 - valueWidth - 10 - nameLeft;
       let nameFont = nameFontBase;
