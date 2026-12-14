@@ -134,63 +134,6 @@ def ensure_board_dictionary(
     return boards
 
 
-def _ensure_ths_boards(db: Session, rows: list[dict]) -> dict[str, SectorFundBoard]:
-    """同花顺板块（按名字建字典，code = THS-名字）。"""
-    boards = {board.board_code: board for board in db.scalars(select(SectorFundBoard)).all()}
-    created = 0
-    for row in rows:
-        board = boards.get(row["board_code"])
-        if board is None:
-            board = SectorFundBoard(
-                board_code=row["board_code"],
-                board_name=row["board_name"],
-                board_type=row["board_type"],
-                source="ths",
-                active=True,
-            )
-            db.add(board)
-            boards[row["board_code"]] = board
-            created += 1
-        else:
-            if board.board_name != row["board_name"]:
-                board.board_name = row["board_name"]
-            if board.board_type != row["board_type"]:
-                board.board_type = row["board_type"]
-            if board.source != "ths":
-                board.source = "ths"
-            board.active = True
-    if created:
-        db.commit()
-    return boards
-
-
-
-def _collect_from_ths(db: Session, local: datetime, slot: time) -> dict:
-    """腾讯不可用时的兜底：同花顺概念/行业资金流快照（净额口径）。"""
-    try:
-        from app.data_sources.ths_board_fund_client import ThsBoardFundClient
-
-        rows = ThsBoardFundClient().get_board_fund_flow()
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("ths board fund flow failed (%s)", exc)
-        return {"status": "failed", "reason": f"tencent and ths both failed: {exc}"}
-    if not rows:
-        return {"status": "failed", "reason": "ths returned no rows"}
-
-    _ensure_ths_boards(db, rows)
-    for row in rows:
-        row["source"] = "tencent"  # 同花顺兜底数据也归到主口径，避免出现两套排行
-    inserted = _write_minute_rows(db, local.date(), slot, rows)
-    return {
-        "status": "collected",
-        "source": "ths_fallback",
-        "at": local.isoformat(),
-        "trade_date": local.date().isoformat(),
-        "boards": len(rows),
-        "inserted": inserted,
-    }
-
-
 def _write_minute_rows(
     db: Session, trade_date: date, slot: time, rows: list[dict]
 ) -> int:
@@ -257,14 +200,14 @@ def collect_intraday(
         if not boards:
             return {"status": "failed", "reason": "empty board dictionary"}
 
-        codes = [board.board_code for board in boards.values() if board.active and not board.board_code.startswith("THS-")]
+        codes = [board.board_code for board in boards.values() if board.active and board.source != "ths"]
         quotes = client.get_quotes(codes)
         pre_closes = {code: item["pre_close"] for code, item in quotes.items() if item.get("pre_close")}
         name_map = {code: item["board_name"] for code, item in quotes.items() if item.get("board_name")}
 
         series_map = client.get_boards_series(codes)
         if not series_map:
-            return _collect_from_ths(db, local, slot)
+            return {"status": "failed", "reason": "tencent returned no minute series", "at": local.isoformat()}
 
         trade_date = max(item["trade_date"] for item in series_map.values())
 
@@ -623,20 +566,8 @@ def purge_inactive_boards(db: Session | None = None) -> dict:
 
 
 def primary_source(db: Session, trade_date: date | None) -> str:
-    """同一交易日以覆盖分钟数更多的口径为准（腾讯优先，同花顺兜底）。"""
-    if trade_date is None:
-        return "ths"
-    counts = {row[0]: row[1] for row in db.execute(
-        select(SectorFundMinute.source, func.count(func.distinct(SectorFundMinute.minute)))
-        .where(SectorFundMinute.trade_date == trade_date)
-        .group_by(SectorFundMinute.source)
-    ).all()}
-    ths_minutes = counts.get("ths", 0)
-    tx_minutes = counts.get("tencent", 0)
-    if ths_minutes == 0 and tx_minutes == 0:
-        return "tencent"
-    return "tencent" if tx_minutes >= ths_minutes else "ths"
-
+    """资金流只认腾讯（不再有同花顺兜底口径）。"""
+    return "tencent"
 
 
 
