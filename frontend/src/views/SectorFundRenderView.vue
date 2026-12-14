@@ -86,44 +86,6 @@ let inflow: Series[] = [];
 let outflow: Series[] = [];
 let ready = false;
 
-
-/** 十六进制颜色插值：t=0 → a，t=1 → b */
-function mixColor(a: string, b: string, t: number): string {
-  const parse = (hex: string) => {
-    const value = hex.replace("#", "");
-    return [
-      parseInt(value.slice(0, 2), 16),
-      parseInt(value.slice(2, 4), 16),
-      parseInt(value.slice(4, 6), 16),
-    ];
-  };
-  const [ar, ag, ab] = parse(a);
-  const [br, bg, bb] = parse(b);
-  const ratio = Math.min(1, Math.max(0, t));
-  const r = Math.round(ar + (br - ar) * ratio);
-  const g = Math.round(ag + (bg - ag) * ratio);
-  const bl = Math.round(ab + (bb - ab) * ratio);
-  return `rgb(${r}, ${g}, ${bl})`;
-}
-
-/** 流入越多越深红，流出越多越深绿（在面板内按最强/最弱归一化，色差更明显） */
-function strengthColor(
-  value: number,
-  maxAbs: number,
-  minAbs: number,
-  kind: "inflow" | "outflow",
-): string {
-  const span = maxAbs - minAbs;
-  const raw = span > 0 ? (Math.abs(value) - minAbs) / span : 1;
-  const t = Math.pow(Math.min(1, Math.max(0, raw)), 0.9);
-  if (kind === "inflow") {
-    return themeKey === "dark"
-      ? mixColor("#ffc7c2", "#a80d15", t)
-      : mixColor("#f8b3ae", "#8a0d13", t);
-  }
-  return themeKey === "dark" ? mixColor("#b6edd4", "#075e41", t) : mixColor("#b7e8d0", "#07503a", t);
-}
-
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value));
 }
@@ -288,7 +250,7 @@ function drawPanel(
   title: string,
   sub: string,
   series: Series[],
-  kind: "inflow" | "outflow",
+  palette: readonly string[],
   progress: number,
   alpha: number,
 ): void {
@@ -434,31 +396,10 @@ function drawPanel(
   const tail = head - headIndex;
   const heads: ({ x: number; y: number } | null)[] = series.map(() => null);
   const curValues: (number | null)[] = series.map(() => null);
-  const limit = Math.max(startIndex, Math.min(endIndex, headIndex));
-
-  // 先算出每条线当前时刻的值 → 决定颜色深浅
-  series.forEach((item, index) => {
-    let lastValue: number | null = null;
-    for (let i = startIndex; i <= limit; i += 1) {
-      const value = item.points[i];
-      if (value != null && Number.isFinite(value)) lastValue = value;
-    }
-    if (progress < 1 && tail > 0 && headIndex < endIndex && lastValue != null) {
-      const current = item.points[limit];
-      const next = item.points[Math.min(item.points.length - 1, headIndex + 1)];
-      const base = current != null ? current : lastValue;
-      if (next != null && Number.isFinite(next)) lastValue = base + (next - base) * tail;
-    }
-    curValues[index] = lastValue;
-  });
-  const absValues = series
-    .map((_item, index) => Math.abs(curValues[index] ?? 0))
-    .filter((value) => value > 0);
-  const maxAbs = absValues.length ? Math.max(...absValues) : 0;
-  const minAbs = absValues.length ? Math.min(...absValues) : 0;
 
   series.forEach((item, seriesIndex) => {
-    const color = strengthColor(curValues[seriesIndex] ?? 0, maxAbs, minAbs, kind);
+    const color = palette[seriesIndex % palette.length];
+    const limit = Math.max(startIndex, Math.min(endIndex, headIndex));
     ctx.strokeStyle = color;
     ctx.lineWidth = 3.2;
     ctx.lineJoin = "round";
@@ -603,7 +544,7 @@ function drawPanel(
         return {
           name: item.board_name,
           value,
-          color: strengthColor(value ?? 0, maxAbs, minAbs, kind),
+          color: palette[index % palette.length],
           hot: item.hot,
           index,
           pointY: yOf(value),
@@ -765,8 +706,8 @@ function drawFrame(progress: number): void {
   const panelB: Panel = { x: 44, y: 1028, w: W - 88, h: 716 };
   const cutoffLabel = session === "am" ? "11:30" : "15:00";
 
-  drawPanel(ctx, theme, panelA, "主力净流入 TOP" + top, `截止 ${cutoffLabel}`, inflow, "inflow", plot, introAlpha);
-  drawPanel(ctx, theme, panelB, "主力净流出 TOP" + top, `截止 ${cutoffLabel}`, outflow, "outflow", plot, introAlpha);
+  drawPanel(ctx, theme, panelA, "主力净流入 TOP" + top, `截止 ${cutoffLabel}`, inflow, theme.inflow, plot, introAlpha);
+  drawPanel(ctx, theme, panelB, "主力净流出 TOP" + top, `截止 ${cutoffLabel}`, outflow, theme.outflow, plot, introAlpha);
 
   ctx.save();
   ctx.globalAlpha = introAlpha * 0.9;
