@@ -624,22 +624,19 @@ def purge_inactive_boards(db: Session | None = None) -> dict:
 
 
 def primary_source(db: Session, trade_date: date | None) -> str:
-    """同一交易日以数据更多的口径为准（同花顺优先，腾讯兜底）。"""
+    """同一交易日以覆盖分钟数更多的口径为准（同花顺优先，腾讯兜底）。"""
     if trade_date is None:
         return "ths"
-    ths_rows = db.scalar(
-        select(func.count()).select_from(SectorFundMinute).where(
-            SectorFundMinute.trade_date == trade_date, SectorFundMinute.source == "ths"
-        )
-    ) or 0
-    tx_rows = db.scalar(
-        select(func.count()).select_from(SectorFundMinute).where(
-            SectorFundMinute.trade_date == trade_date, SectorFundMinute.source == "tencent"
-        )
-    ) or 0
-    if ths_rows == 0 and tx_rows == 0:
+    counts = {row[0]: row[1] for row in db.execute(
+        select(SectorFundMinute.source, func.count(func.distinct(SectorFundMinute.minute)))
+        .where(SectorFundMinute.trade_date == trade_date)
+        .group_by(SectorFundMinute.source)
+    ).all()}
+    ths_minutes = counts.get("ths", 0)
+    tx_minutes = counts.get("tencent", 0)
+    if ths_minutes == 0 and tx_minutes == 0:
         return "ths"
-    return "ths" if ths_rows >= tx_rows else "tencent"
+    return "ths" if ths_minutes >= tx_minutes else "tencent"
 
 
 def available_dates(db: Session, limit: int = 20) -> list[date]:
