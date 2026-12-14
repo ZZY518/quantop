@@ -164,6 +164,33 @@ def _ensure_ths_boards(db: Session, rows: list[dict]) -> dict[str, SectorFundBoa
     return boards
 
 
+
+def _collect_from_ths(db: Session, local: datetime, slot: time) -> dict:
+    """腾讯不可用时的兜底：同花顺概念/行业资金流快照（净额口径）。"""
+    try:
+        from app.data_sources.ths_board_fund_client import ThsBoardFundClient
+
+        rows = ThsBoardFundClient().get_board_fund_flow()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("ths board fund flow failed (%s)", exc)
+        return {"status": "failed", "reason": f"tencent and ths both failed: {exc}"}
+    if not rows:
+        return {"status": "failed", "reason": "ths returned no rows"}
+
+    _ensure_ths_boards(db, rows)
+    for row in rows:
+        row["source"] = "tencent"  # 同花顺兜底数据也归到主口径，避免出现两套排行
+    inserted = _write_minute_rows(db, local.date(), slot, rows)
+    return {
+        "status": "collected",
+        "source": "ths_fallback",
+        "at": local.isoformat(),
+        "trade_date": local.date().isoformat(),
+        "boards": len(rows),
+        "inserted": inserted,
+    }
+
+
 def _write_minute_rows(
     db: Session, trade_date: date, slot: time, rows: list[dict]
 ) -> int:
@@ -212,7 +239,7 @@ def collect_intraday(
     force: bool = False,
     client: TencentBoardFundClient | None = None,
 ) -> dict:
-    """板块分钟资金流：优先同花顺（净额口径，名字与人气榜一致），失败回退腾讯（五档）。"""
+    """板块分钟资金流：优先腾讯（五档，数值与App同量级），失败回退同花顺快照。"""
     local = local_now(now)
     slot = current_session_minute(local)
     if slot is None and not force:
@@ -224,39 +251,11 @@ def collect_intraday(
 
     db = SessionLocal()
     try:
-        # ---- 1) 同花顺 ----
-        try:
-            from app.data_sources.ths_board_fund_client import ThsBoardFundClient
-
-            rows = ThsBoardFundClient().get_board_fund_flow()
-            if rows:
-                _ensure_ths_boards(db, rows)
-                for row in rows:
-                    row["source"] = "ths"
-                inserted = _write_minute_rows(db, local.date(), slot, rows)
-                return {
-                    "status": "collected",
-                    "source": "ths",
-                    "at": local.isoformat(),
-                    "trade_date": local.date().isoformat(),
-                    "boards": len(rows),
-                    "inserted": inserted,
-                }
-            logger.warning("ths board fund flow returned no rows, falling back to tencent")
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("ths board fund flow failed (%s), falling back to tencent", exc)
-
-        # ---- 2) 腾讯兜底（五档 + 全天分钟序列）----
+        # ---- 1) 腾讯（主源：五档 + 全天分钟序列，数值与同花顺App/东财同量级）----
         client = client or TencentBoardFundClient(workers=collect_workers())
         boards = ensure_board_dictionary(db, client)
         if not boards:
             return {"status": "failed", "reason": "empty board dictionary"}
-
-        ths_by_name = {
-            board.board_name: board.board_code
-            for board in boards.values()
-            if board.board_code.startswith("THS-")
-        }
 
         codes = [board.board_code for board in boards.values() if board.active and not board.board_code.startswith("THS-")]
         quotes = client.get_quotes(codes)
@@ -265,7 +264,7 @@ def collect_intraday(
 
         series_map = client.get_boards_series(codes)
         if not series_map:
-            return {"status": "failed", "reason": "no board series returned"}
+            return _collect_from_ths(db, local, slot)
 
         trade_date = max(item["trade_date"] for item in series_map.values())
 
@@ -275,8 +274,8 @@ def collect_intraday(
             if board is None:
                 continue
             name = name_map.get(code) or board.board_name
-            # 同花顺也有同名板块时，落到同花顺的 code 上，避免两个口径重复
-            target_code = ths_by_name.get(name, code)
+            # 腾讯为主源：一律存在腾讯自己的板块 code 下，不再映射到同花顺 code
+            target_code = code
             pre_close = pre_closes.get(code)
             for point in payload_series["points"]:
                 if slot is not None and point["minute"] > slot:
@@ -624,7 +623,7 @@ def purge_inactive_boards(db: Session | None = None) -> dict:
 
 
 def primary_source(db: Session, trade_date: date | None) -> str:
-    """同一交易日以覆盖分钟数更多的口径为准（同花顺优先，腾讯兜底）。"""
+    """同一交易日以覆盖分钟数更多的口径为准（腾讯优先，同花顺兜底）。"""
     if trade_date is None:
         return "ths"
     counts = {row[0]: row[1] for row in db.execute(
@@ -635,8 +634,8 @@ def primary_source(db: Session, trade_date: date | None) -> str:
     ths_minutes = counts.get("ths", 0)
     tx_minutes = counts.get("tencent", 0)
     if ths_minutes == 0 and tx_minutes == 0:
-        return "ths"
-    return "ths" if ths_minutes >= tx_minutes else "tencent"
+        return "tencent"
+    return "tencent" if tx_minutes >= ths_minutes else "ths"
 
 
 
