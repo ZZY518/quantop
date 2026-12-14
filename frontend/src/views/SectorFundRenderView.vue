@@ -217,18 +217,18 @@ function drawPanel(
 
   ctx.textAlign = "left";
   ctx.fillStyle = theme.text;
-  ctx.font = `700 36px ${FONT}`;
-  ctx.fillText(title, panel.x + 40, panel.y + 62);
+  ctx.font = `700 38px ${FONT}`;
+  ctx.fillText(title, panel.x + 40, panel.y + 56);
   ctx.textAlign = "right";
   ctx.fillStyle = theme.muted;
   ctx.font = `500 24px ${FONT}`;
-  ctx.fillText(sub, panel.x + panel.w - 40, panel.y + 60);
+  ctx.fillText(sub, panel.x + panel.w - 40, panel.y + 54);
 
   const plot = {
-    left: panel.x + 128,
-    right: panel.x + panel.w - 246,
-    top: panel.y + 104,
-    bottom: panel.y + panel.h - 66,
+    left: panel.x + 104,
+    right: panel.x + panel.w - 316,
+    top: panel.y + 92,
+    bottom: panel.y + panel.h - 44,
   };
 
   const values: number[] = [];
@@ -381,8 +381,8 @@ function drawPanel(
   // 末端小框 + 引导线（从动画第一帧就显示，引导线跟着曲线端点跑）
   const labelAlpha = 1;
   if (labelAlpha > 0) {
-    const boxH = 34;
-    const boxX = plot.right + 26;
+    const boxH = 46;
+    const boxX = plot.right + 24;
     const boxW = panel.x + panel.w - 24 - boxX;
 
     const rowsOf = series
@@ -409,7 +409,7 @@ function drawPanel(
       .sort((a, b) => a.pointY - b.pointY);
 
     // 小框上下错开，避免重叠
-    const gap = boxH + 10;
+    const gap = boxH + 8;
     let previous = plot.top - boxH / 2;
     for (const row of rowsOf) {
       if (row.boxY < previous) row.boxY = previous;
@@ -420,17 +420,16 @@ function drawPanel(
       for (const row of rowsOf) row.boxY -= overflow;
     }
 
-    // 引导线（细线：曲线端点 → 小框左边缘），端点随动画推进
-    ctx.globalAlpha = alpha * labelAlpha * 0.9;
+    // 引导线：曲线端点 → 小框左边缘（直线，端点随动画推进）
+    ctx.globalAlpha = alpha * labelAlpha * 0.92;
     for (const row of rowsOf) {
       const tip = heads[row.index];
       if (!tip) continue;
       ctx.strokeStyle = row.color;
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(tip.x, tip.y);
-      ctx.lineTo(boxX - 12, tip.y);
-      ctx.lineTo(boxX - 2, row.boxY);
+      ctx.lineTo(boxX - 4, row.boxY);
       ctx.stroke();
     }
 
@@ -438,22 +437,22 @@ function drawPanel(
     ctx.globalAlpha = alpha * labelAlpha;
     ctx.textBaseline = "middle";
     for (const row of rowsOf) {
-      roundRect(ctx, boxX, row.boxY - boxH / 2, boxW, boxH, 9);
+      roundRect(ctx, boxX, row.boxY - boxH / 2, boxW, boxH, 12);
       ctx.fillStyle = themeKey === "dark" ? "rgba(12, 22, 38, 0.94)" : "rgba(255, 255, 255, 0.97)";
       ctx.fill();
       ctx.strokeStyle = row.color;
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 2;
       ctx.stroke();
 
       const valueText = formatSignedYi(row.value as number);
-      ctx.font = `600 18px ${FONT}`;
+      ctx.font = `700 24px ${FONT}`;
       const valueWidth = ctx.measureText(valueText).width;
       ctx.fillStyle = row.color;
       ctx.textAlign = "right";
-      ctx.fillText(valueText, boxX + boxW - 10, row.boxY + 1);
+      ctx.fillText(valueText, boxX + boxW - 12, row.boxY + 2);
 
-      const nameMax = boxW - 20 - valueWidth - 10;
-      let nameFont = 19;
+      const nameMax = boxW - 24 - valueWidth - 10;
+      let nameFont = 27;
       ctx.font = `600 ${nameFont}px ${FONT}`;
       let name = row.name;
       // 太长先去掉「概念/板块/指数」后缀，再缩字号，实在不行才截断
@@ -462,7 +461,7 @@ function drawPanel(
         if (trimmed.length >= 2) name = trimmed;
       }
       while (name.length > 1 && ctx.measureText(name).width > nameMax) {
-        if (nameFont > 14) {
+        if (nameFont > 16) {
           nameFont -= 1;
           ctx.font = `600 ${nameFont}px ${FONT}`;
         } else {
@@ -471,7 +470,7 @@ function drawPanel(
       }
       ctx.textAlign = "left";
       ctx.fillStyle = row.color;
-      ctx.fillText(name, boxX + 10, row.boxY + 1);
+      ctx.fillText(name, boxX + 12, row.boxY + 2);
     }
     ctx.textBaseline = "alphabetic";
   }
@@ -511,8 +510,8 @@ function drawFrame(progress: number): void {
 
   drawHeader(ctx, theme, introAlpha);
 
-  const panelA: Panel = { x: 44, y: 256, w: W - 88, h: 700 };
-  const panelB: Panel = { x: 44, y: 1000, w: W - 88, h: 700 };
+  const panelA: Panel = { x: 44, y: 244, w: W - 88, h: 728 };
+  const panelB: Panel = { x: 44, y: 996, w: W - 88, h: 728 };
   const cutoffLabel = session === "am" ? "11:30" : "15:00";
 
   drawPanel(ctx, theme, panelA, "主力净流入 TOP" + top, `截止 ${cutoffLabel}`, inflow, theme.inflow, plot, introAlpha);
