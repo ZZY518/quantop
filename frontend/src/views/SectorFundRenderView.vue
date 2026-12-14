@@ -362,15 +362,42 @@ function drawPanel(
     ctx.fillText(formatYi(value), plot.left - 14, y + 8);
   }
 
-  // 零轴
+  // 零轴（进出分界）：加粗虚线 + 左侧 0 胶囊，方便看清由正转负的那一刻
   if (minValue < 0 && maxValue > 0) {
-    ctx.strokeStyle = theme.axis;
-    ctx.setLineDash([6, 6]);
+    const zeroY = yOf(0);
+    ctx.save();
+    ctx.fillStyle = themeKey === "dark" ? "rgba(150,205,255,0.07)" : "rgba(37,99,235,0.05)";
+    ctx.fillRect(plot.left, zeroY - 2, plot.right - plot.left, 4);
+
+    ctx.strokeStyle = themeKey === "dark" ? "rgba(150,205,255,0.9)" : "rgba(37,99,235,0.8)";
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([10, 7]);
     ctx.beginPath();
-    ctx.moveTo(plot.left, yOf(0));
-    ctx.lineTo(plot.right, yOf(0));
+    ctx.moveTo(plot.left, zeroY);
+    ctx.lineTo(plot.right, zeroY);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    // 左侧 0 胶囊
+    const pillW = 44;
+    const pillH = 28;
+    const pillX = plot.left - pillW - 12;
+    const pillY = zeroY - pillH / 2;
+    roundRect(ctx, pillX, pillY, pillW, pillH, 9);
+    ctx.fillStyle = themeKey === "dark" ? "rgba(150,205,255,0.92)" : "rgba(37,99,235,0.9)";
+    ctx.fill();
+    ctx.fillStyle = themeKey === "dark" ? "#0a1220" : "#ffffff";
+    ctx.font = `700 20px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("0", pillX + pillW / 2, zeroY + 1);
+
+    // 右侧小字提示
+    ctx.textAlign = "right";
+    ctx.fillStyle = themeKey === "dark" ? "rgba(150,205,255,0.85)" : "rgba(37,99,235,0.75)";
+    ctx.font = `600 18px ${FONT}`;
+    ctx.fillText("进出分界", plot.right - 6, zeroY - 12);
+    ctx.restore();
   }
 
   // X 轴时间刻度
