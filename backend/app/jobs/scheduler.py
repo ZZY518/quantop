@@ -137,7 +137,9 @@ def _render_sector_fund_videos(session: str) -> None:
     logger = logging.getLogger(__name__)
     themes = [item.strip() for item in os.getenv("QUANTOP_SECTOR_FUND_THEMES", "dark,light").split(",") if item.strip()]
     top = int(os.getenv("QUANTOP_SECTOR_FUND_TOP", "10"))
-    seconds = int(os.getenv("QUANTOP_SECTOR_FUND_VIDEO_SECONDS", "30"))
+    # 午盘 10 秒、收盘 20 秒
+    default_seconds = "10" if session == "am" else "20"
+    seconds = int(os.getenv(f"QUANTOP_SECTOR_FUND_VIDEO_SECONDS_{session.upper()}", default_seconds))
     trade_date = local_now().date()
 
     db = SessionLocal()

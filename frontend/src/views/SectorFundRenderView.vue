@@ -90,7 +90,8 @@ function clamp(value: number, low: number, high: number): number {
 }
 
 function ease(value: number): number {
-  return value < 0.5 ? 2 * value * value : 1 - Math.pow(-2 * value + 2, 2) / 2;
+  // 起步就动（easeOut），不要先憋着
+  return 1 - Math.pow(1 - value, 2);
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -550,8 +551,8 @@ function drawFrame(progress: number): void {
     return;
   }
 
-  const introEnd = 0.1;
-  const plotEnd = 0.9;
+  const introEnd = 0.05;
+  const plotEnd = 0.96;
   const introAlpha = clamp(progress / (introEnd * 0.8), 0, 1);
   const rawPlot = clamp((progress - introEnd) / (plotEnd - introEnd), 0, 1);
   const plot = ease(rawPlot);
