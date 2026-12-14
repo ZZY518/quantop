@@ -404,17 +404,14 @@ function drawPanel(
       // 按当前净额从高到低排（跟曲线端点顺序一致，连线不会交叉）
       .sort((a, b) => b.value - a.value);
 
-    // 小框上下错开，避免重叠
+    // 小框位置固定（等距槽位，不随数值移动），只改槽位里的板块名/数值
     const gap = boxH + 8;
-    let previous = plot.top - boxH / 2;
-    for (const row of rowsOf) {
-      if (row.boxY < previous) row.boxY = previous;
-      previous = row.boxY + gap;
-    }
-    const overflow = previous - gap / 2 - plot.bottom;
-    if (overflow > 0) {
-      for (const row of rowsOf) row.boxY -= overflow;
-    }
+    const slotCount = Math.max(rowsOf.length, series.length);
+    const slotsHeight = slotCount * gap - 8;
+    const startY = plot.top + Math.max(0, (plot.bottom - plot.top - slotsHeight) / 2) + boxH / 2;
+    rowsOf.forEach((row, position) => {
+      row.boxY = startY + position * gap;
+    });
 
     // 引导线：曲线端点 → 小框左边缘（直线，端点随动画推进）
     ctx.globalAlpha = alpha * labelAlpha * 0.92;
