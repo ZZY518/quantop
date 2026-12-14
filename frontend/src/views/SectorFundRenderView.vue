@@ -112,6 +112,14 @@ function formatYi(value: number): string {
   return `${(value * 10000).toFixed(0)}万`;
 }
 
+/** 带符号净额（参考东财/雪球样式：流入 +23.21亿、流出 -51.40亿） */
+function formatSignedYi(value: number): string {
+  const abs = Math.abs(value);
+  const sign = value >= 0 ? "+" : "-";
+  if (abs >= 1) return `${sign}${abs.toFixed(2)}亿`;
+  return `${sign}${(abs * 10000).toFixed(0)}万`;
+}
+
 function parseQuery(): void {
   const params = new URLSearchParams(window.location.search);
   renderMode.value = params.get("render") === "1";
@@ -426,10 +434,10 @@ function drawPanel(
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      const valueText = formatYi(row.value as number);
-      ctx.font = `500 18px ${FONT}`;
+      const valueText = formatSignedYi(row.value as number);
+      ctx.font = `600 18px ${FONT}`;
       const valueWidth = ctx.measureText(valueText).width;
-      ctx.fillStyle = theme.muted;
+      ctx.fillStyle = row.color;
       ctx.textAlign = "right";
       ctx.fillText(valueText, boxX + boxW - 10, row.boxY + 1);
 
@@ -437,9 +445,14 @@ function drawPanel(
       let nameFont = 19;
       ctx.font = `600 ${nameFont}px ${FONT}`;
       let name = row.name;
+      // 太长先去掉「概念/板块/指数」后缀，再缩字号，实在不行才截断
+      if (ctx.measureText(name).width > nameMax) {
+        const trimmed = name.replace(/(概念|板块|指数|产业|主题)$/, "");
+        if (trimmed.length >= 2) name = trimmed;
+      }
       while (name.length > 1 && ctx.measureText(name).width > nameMax) {
-        if (nameFont > 15) {
-          nameFont -= 2;
+        if (nameFont > 14) {
+          nameFont -= 1;
           ctx.font = `600 ${nameFont}px ${FONT}`;
         } else {
           name = name.slice(0, -1);
