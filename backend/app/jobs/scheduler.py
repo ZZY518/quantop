@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from datetime import date, datetime
 
@@ -32,40 +33,50 @@ def load_scheduler_jobs(scheduler: BackgroundScheduler) -> None:
 
 
 def register_sector_fund_jobs(scheduler: BackgroundScheduler) -> None:
-    """板块资金流：交易时段每 90s 采集落库，11:30 / 15:00 后出视频。"""
-    interval_seconds = 90
-    try:
-        interval_seconds = max(1, min(3600, int(os.getenv("QUANTOP_SECTOR_FUND_INTERVAL_SECONDS", "90"))))
-    except ValueError:
+    """板块资金流：腾讯接口一次给「当天 09:30→当前」完整分钟序列，所以只需关键时点抓。
+
+    - 11:31 抓一次 → 覆盖 09:30–11:30，供午盘视频用
+    - 15:01 抓一次 → 覆盖全天，供收盘视频用（失败会自动重试）
+    - 想回到高频轮询：设 QUANTOP_SECTOR_FUND_POLL=true（可选再配 _INTERVAL_SECONDS）
+    """
+    poll_mode = os.getenv("QUANTOP_SECTOR_FUND_POLL", "false").strip().lower() in {"1", "true", "yes", "on"}
+    if poll_mode:
         interval_seconds = 90
-    if interval_seconds % 60 == 0:
-        trigger: object = CronTrigger(
-            day_of_week="mon-fri",
-            hour="9-11,13-15",
-            minute=f"*/{interval_seconds // 60}",
-            timezone="Asia/Shanghai",
+        try:
+            interval_seconds = max(1, min(3600, int(os.getenv("QUANTOP_SECTOR_FUND_INTERVAL_SECONDS", "90"))))
+        except ValueError:
+            interval_seconds = 90
+        if interval_seconds % 60 == 0:
+            trigger: object = CronTrigger(
+                day_of_week="mon-fri",
+                hour="9-11,13-15",
+                minute=f"*/{interval_seconds // 60}",
+                timezone="Asia/Shanghai",
+            )
+        else:
+            trigger = IntervalTrigger(seconds=interval_seconds, timezone="Asia/Shanghai")
+        scheduler.add_job(
+            _collect_sector_fund,
+            trigger,
+            id="sector_fund_intraday",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=max(2, min(180, max(4, interval_seconds - 1))),
         )
     else:
-        # 非整分钟（如 90s）只能用 IntervalTrigger，交易时段由 is_collection_time 过滤
-        trigger = IntervalTrigger(seconds=interval_seconds, timezone="Asia/Shanghai")
-    scheduler.add_job(
-        _collect_sector_fund,
-        trigger,
-        id="sector_fund_intraday",
-        replace_existing=True,
-        coalesce=True,
-        max_instances=1,
-        misfire_grace_time=max(2, min(180, max(4, interval_seconds - 1))),
-    )
-    scheduler.add_job(
-        _collect_sector_fund,
-        CronTrigger(day_of_week="mon-fri", hour=15, minute=1, timezone="Asia/Shanghai"),
-        id="sector_fund_close",
-        replace_existing=True,
-        coalesce=True,
-        max_instances=1,
-        misfire_grace_time=600,
-    )
+        # 关键时点：午盘 + 收盘（失败会重试）
+        for job_id, hour, minute in (("sector_fund_am", 11, 31), ("sector_fund_close", 15, 1)):
+            scheduler.add_job(
+                _collect_sector_fund_forced,
+                CronTrigger(day_of_week="mon-fri", hour=hour, minute=minute, timezone="Asia/Shanghai"),
+                id=job_id,
+                replace_existing=True,
+                coalesce=True,
+                max_instances=1,
+                misfire_grace_time=900,
+            )
+
     for job_id, hour, minute, session in (
         ("sector_fund_hot_am", 11, 31, "am"),
         ("sector_fund_hot_pm", 15, 2, "pm"),
@@ -126,6 +137,25 @@ def _collect_sector_fund_hot(session: str) -> None:
         logger.info("sector fund hot boards: %s", collect_hot_boards(session))
     except Exception:
         logger.exception("sector fund hot board collection crashed")
+
+
+def _collect_sector_fund_forced(attempts: int = 3, wait_seconds: int = 45) -> None:
+    """关键时点采集：接口一次返回当天全部分钟序列，失败重试几次。"""
+    import time as _time
+
+    from app.services.sector_fund_flow_service import collect_intraday
+
+    logger = logging.getLogger(__name__)
+    for index in range(1, attempts + 1):
+        try:
+            result = collect_intraday(force=True)
+            logger.info("sector fund collect (try %s/%s): %s", index, attempts, result)
+            if result.get("status") == "collected":
+                return
+        except Exception:
+            logger.exception("sector fund collect crashed (try %s/%s)", index, attempts)
+        if index < attempts:
+            _time.sleep(wait_seconds)
 
 
 def _render_sector_fund_videos(session: str) -> None:
