@@ -759,7 +759,7 @@ function drawFrame(progress: number): void {
   ctx.textAlign = "center";
   ctx.fillStyle = theme.muted;
   ctx.font = `500 24px ${FONT}`;
-  ctx.fillText("数据来源：腾讯财经", W / 2, 1808);
+  ctx.fillText("数据来源：同花顺财经（腾讯财经兜底）", W / 2, 1808);
   ctx.restore();
   void seconds;
 }
