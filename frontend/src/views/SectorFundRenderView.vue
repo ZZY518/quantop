@@ -306,6 +306,7 @@ function drawPanel(
   const headIndex = Math.floor(head);
   const tail = head - headIndex;
   const heads: ({ x: number; y: number } | null)[] = series.map(() => null);
+  const curValues: (number | null)[] = series.map(() => null);
 
   series.forEach((item, seriesIndex) => {
     const color = palette[seriesIndex % palette.length];
@@ -357,6 +358,7 @@ function drawPanel(
       ctx.fillStyle = color;
       ctx.fill();
       heads[seriesIndex] = { x: lastX, y: lastY };
+      curValues[seriesIndex] = lastValue;
     }
   });
 
@@ -387,26 +389,20 @@ function drawPanel(
 
     const rowsOf = series
       .map((item, index) => {
-        let value: number | null = null;
-        for (let i = item.points.length - 1; i >= 0; i -= 1) {
-          const candidate = item.points[i];
-          if (candidate != null && Number.isFinite(candidate)) {
-            value = candidate;
-            break;
-          }
-        }
+        const value = curValues[index];
+        if (value == null || !Number.isFinite(value)) return null;
         return {
           name: item.board_name,
           value,
           color: palette[index % palette.length],
           index,
-          pointY: 0,
-          boxY: 0,
+          pointY: yOf(value),
+          boxY: yOf(value),
         };
       })
-      .filter((row) => row.value != null)
-      .map((row) => ({ ...row, pointY: yOf(row.value as number), boxY: yOf(row.value as number) }))
-      .sort((a, b) => a.pointY - b.pointY);
+      .filter((row): row is { name: string; value: number; color: string; index: number; pointY: number; boxY: number } => row != null)
+      // 按当前净额从高到低排（跟曲线端点顺序一致，连线不会交叉）
+      .sort((a, b) => b.value - a.value);
 
     // 小框上下错开，避免重叠
     const gap = boxH + 8;
