@@ -251,6 +251,7 @@ function drawPanel(
   sub: string,
   series: Series[],
   palette: readonly string[],
+  kind: "inflow" | "outflow",
   progress: number,
   alpha: number,
 ): void {
@@ -306,10 +307,15 @@ function drawPanel(
     bottom: panel.y + panel.h - 44,
   };
 
+  // 流出面板纵轴翻转：流出越多（净额越小）排越上，跟流入面板「越多越靠上」一致
+  const flip = kind === "outflow";
+  const toAxis = (value: number): number => (flip ? -value : value);
+  const fromAxis = (value: number): number => (flip ? -value : value);
+
   const values: number[] = [];
   for (const item of series) {
     for (const value of item.points) {
-      if (value != null && Number.isFinite(value)) values.push(value);
+      if (value != null && Number.isFinite(value)) values.push(toAxis(value));
     }
   }
 
@@ -343,8 +349,9 @@ function drawPanel(
   ctx.font = `500 22px ${FONT}`;
   ctx.textAlign = "right";
   for (let row = 0; row <= rows; row += 1) {
-    const value = maxValue - ((maxValue - minValue) * row) / rows;
-    const y = yOf(value);
+    const axisValue = maxValue - ((maxValue - minValue) * row) / rows;
+    const value = fromAxis(axisValue);
+    const y = yOf(axisValue);
     ctx.strokeStyle = theme.grid;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -420,7 +427,7 @@ function drawPanel(
         continue;
       }
       const x = xOf(index);
-      const y = yOf(value);
+      const y = yOf(toAxis(value));
       current.push({ x, y });
       lastX = x;
       lastY = y;
@@ -434,7 +441,7 @@ function drawPanel(
       if (next != null && Number.isFinite(next)) {
         const value = base + (next - base) * tail;
         lastX = xOf(head);
-        lastY = yOf(value);
+        lastY = yOf(toAxis(value));
         segments[segments.length - 1].push({ x: lastX, y: lastY });
         lastValue = value;
       }
@@ -547,8 +554,8 @@ function drawPanel(
           color: palette[index % palette.length],
           hot: item.hot,
           index,
-          pointY: yOf(value),
-          boxY: yOf(value),
+          pointY: yOf(toAxis(value)),
+          boxY: yOf(toAxis(value)),
           rank: 0,
         };
       })
@@ -567,7 +574,7 @@ function drawPanel(
         } => row != null,
       )
       // 按当前净额从高到低排（跟曲线端点顺序一致，连线不会交叉）
-      .sort((a, b) => b.value - a.value);
+      .sort((a, b) => (flip ? a.value - b.value : b.value - a.value));
 
     // 小框位置固定（等距槽位，不随数值移动），只改槽位里的板块名/数值
     const gap = boxH + extra;
@@ -706,8 +713,8 @@ function drawFrame(progress: number): void {
   const panelB: Panel = { x: 44, y: 1028, w: W - 88, h: 716 };
   const cutoffLabel = session === "am" ? "11:30" : "15:00";
 
-  drawPanel(ctx, theme, panelA, "主力净流入 TOP" + top, `截止 ${cutoffLabel}`, inflow, theme.inflow, plot, introAlpha);
-  drawPanel(ctx, theme, panelB, "主力净流出 TOP" + top, `截止 ${cutoffLabel}`, outflow, theme.outflow, plot, introAlpha);
+  drawPanel(ctx, theme, panelA, "主力净流入 TOP" + top, `截止 ${cutoffLabel}`, inflow, theme.inflow, "inflow", plot, introAlpha);
+  drawPanel(ctx, theme, panelB, "主力净流出 TOP" + top, `截止 ${cutoffLabel}`, outflow, theme.outflow, "outflow", plot, introAlpha);
 
   ctx.save();
   ctx.globalAlpha = introAlpha * 0.9;
