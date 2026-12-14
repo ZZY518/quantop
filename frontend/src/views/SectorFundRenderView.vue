@@ -1,0 +1,526 @@
+<template>
+  <div class="sf-render-page">
+    <div class="canvas-wrap">
+      <canvas ref="canvasEl" width="1080" height="1920"></canvas>
+    </div>
+    <p v-if="!renderMode" class="hint">{{ hint }}</p>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref } from "vue";
+import { apiGet } from "@/lib/api";
+
+type RawSeries = {
+  board_code: string;
+  board_name: string;
+  board_type: string;
+  pct_change: number | null;
+  main_net: number | null;
+  points: (number | null)[];
+};
+
+type RawVideoData = {
+  trade_date: string | null;
+  session: string;
+  minute: string | null;
+  slots: string[];
+  inflow: RawSeries[];
+  outflow: RawSeries[];
+};
+
+type Series = {
+  board_code: string;
+  board_name: string;
+  pct_change: number | null;
+  points: (number | null)[]; // 单位：亿
+};
+
+const W = 1080;
+const H = 1920;
+const FONT = '"Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif';
+
+const THEMES = {
+  dark: {
+    bgTop: "#0d1b31",
+    bgMid: "#0a1220",
+    bgBottom: "#060b14",
+    panel: "rgba(23, 37, 58, 0.86)",
+    panelEdge: "rgba(120, 160, 210, 0.22)",
+    text: "#f3f7fd",
+    muted: "#8b9ab3",
+    grid: "rgba(120, 160, 210, 0.16)",
+    axis: "rgba(120, 160, 210, 0.34)",
+    inflow: ["#ff5a5f", "#ff8a3d", "#ffb02e", "#ff6b9d", "#ffd666", "#e8590c", "#ff7875", "#f7a072", "#e64980", "#d9480f"],
+    outflow: ["#2ad3a0", "#3fd0d4", "#74d13c", "#4dabf7", "#38d9a9", "#a9e34b", "#63e6be", "#00b8d9", "#5c940d", "#12b886"],
+  },
+  light: {
+    bgTop: "#ffffff",
+    bgMid: "#f5f8fc",
+    bgBottom: "#e9eff7",
+    panel: "rgba(255, 255, 255, 0.94)",
+    panelEdge: "rgba(15, 23, 42, 0.10)",
+    text: "#14213d",
+    muted: "#64748b",
+    grid: "rgba(20, 33, 61, 0.10)",
+    axis: "rgba(20, 33, 61, 0.24)",
+    inflow: ["#d93025", "#e8590c", "#f08c00", "#c2255c", "#a61e4d", "#b45309", "#e64980", "#c92a2a", "#9c36b5", "#a14200"],
+    outflow: ["#00875a", "#0b7285", "#2b8a3e", "#1864ab", "#099268", "#5c940d", "#1c7ed6", "#087f5b", "#0c8599", "#37b24d"],
+  },
+} as const;
+
+const canvasEl = ref<HTMLCanvasElement | null>(null);
+const renderMode = ref(false);
+const hint = ref("板块资金流视频渲染页（1080×1920）。");
+
+let themeKey: keyof typeof THEMES = "dark";
+let seconds = 30;
+let top = 10;
+let session = "pm";
+let tradeDate = "";
+let slots: string[] = [];
+let inflow: Series[] = [];
+let outflow: Series[] = [];
+let ready = false;
+
+function clamp(value: number, low: number, high: number): number {
+  return Math.min(high, Math.max(low, value));
+}
+
+function ease(value: number): number {
+  return value < 0.5 ? 2 * value * value : 1 - Math.pow(-2 * value + 2, 2) / 2;
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+function formatYi(value: number): string {
+  const abs = Math.abs(value);
+  if (abs >= 1) return `${value.toFixed(1)}亿`;
+  return `${(value * 10000).toFixed(0)}万`;
+}
+
+function parseQuery(): void {
+  const params = new URLSearchParams(window.location.search);
+  renderMode.value = params.get("render") === "1";
+  themeKey = params.get("theme") === "light" ? "light" : "dark";
+  seconds = clamp(Number(params.get("video_seconds") || 30), 8, 120);
+  top = clamp(Number(params.get("top") || 10), 1, 15);
+  session = params.get("session") === "am" ? "am" : "pm";
+  tradeDate = params.get("trade_date") || "";
+}
+
+function normalize(list: RawSeries[]): Series[] {
+  return list.slice(0, top).map((item) => ({
+    board_code: item.board_code,
+    board_name: item.board_name,
+    pct_change: item.pct_change,
+    points: item.points.map((value) => (value == null || !Number.isFinite(value) ? null : value / 100000000)),
+  }));
+}
+
+async function loadData(): Promise<void> {
+  const query = new URLSearchParams({ session, top: String(top) });
+  if (tradeDate) query.set("trade_date", tradeDate);
+  const data = await apiGet<RawVideoData>(`/market/sector-funds/video-data?${query.toString()}`);
+  slots = data.slots || [];
+  inflow = normalize(data.inflow || []);
+  outflow = normalize(data.outflow || []);
+  session = data.session === "am" ? "am" : "pm";
+  tradeDate = data.trade_date || tradeDate;
+  ready = slots.length > 0;
+}
+
+function drawBackground(ctx: CanvasRenderingContext2D, theme: (typeof THEMES)[keyof typeof THEMES]): void {
+  const gradient = ctx.createLinearGradient(0, 0, 0, H);
+  gradient.addColorStop(0, theme.bgTop);
+  gradient.addColorStop(0.55, theme.bgMid);
+  gradient.addColorStop(1, theme.bgBottom);
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, W, H);
+
+  const glow = ctx.createRadialGradient(W * 0.5, -120, 60, W * 0.5, -120, 900);
+  glow.addColorStop(0, themeKey === "dark" ? "rgba(64,140,255,0.22)" : "rgba(64,140,255,0.10)");
+  glow.addColorStop(1, "rgba(64,140,255,0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, 700);
+}
+
+function drawHeader(
+  ctx: CanvasRenderingContext2D,
+  theme: (typeof THEMES)[keyof typeof THEMES],
+  alpha: number,
+): void {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.textAlign = "center";
+  ctx.fillStyle = theme.text;
+  ctx.font = `700 66px ${FONT}`;
+  ctx.fillText("板块资金流向", W / 2, 138);
+
+  const sessionLabel = session === "am" ? "午盘 11:30" : "收盘 15:00";
+  ctx.fillStyle = theme.muted;
+  ctx.font = `500 30px ${FONT}`;
+  ctx.fillText(`${tradeDate} · ${sessionLabel}`, W / 2, 196);
+
+  ctx.strokeStyle = theme.axis;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(120, 224);
+  ctx.lineTo(W - 120, 224);
+  ctx.stroke();
+  ctx.restore();
+}
+
+type Panel = { x: number; y: number; w: number; h: number };
+
+function drawPanel(
+  ctx: CanvasRenderingContext2D,
+  theme: (typeof THEMES)[keyof typeof THEMES],
+  panel: Panel,
+  title: string,
+  sub: string,
+  series: Series[],
+  palette: readonly string[],
+  progress: number,
+  alpha: number,
+): void {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  roundRect(ctx, panel.x, panel.y, panel.w, panel.h, 30);
+  ctx.fillStyle = theme.panel;
+  ctx.fill();
+  ctx.strokeStyle = theme.panelEdge;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.textAlign = "left";
+  ctx.fillStyle = theme.text;
+  ctx.font = `700 36px ${FONT}`;
+  ctx.fillText(title, panel.x + 40, panel.y + 62);
+  ctx.textAlign = "right";
+  ctx.fillStyle = theme.muted;
+  ctx.font = `500 24px ${FONT}`;
+  ctx.fillText(sub, panel.x + panel.w - 40, panel.y + 60);
+
+  const plot = {
+    left: panel.x + 128,
+    right: panel.x + panel.w - 208,
+    top: panel.y + 104,
+    bottom: panel.y + panel.h - 66,
+  };
+
+  const values: number[] = [];
+  for (const item of series) {
+    for (const value of item.points) {
+      if (value != null && Number.isFinite(value)) values.push(value);
+    }
+  }
+
+  if (!series.length || !values.length || slots.length === 0) {
+    ctx.textAlign = "center";
+    ctx.fillStyle = theme.muted;
+    ctx.font = `500 30px ${FONT}`;
+    ctx.fillText("暂无数据", (plot.left + plot.right) / 2, (plot.top + plot.bottom) / 2);
+    ctx.restore();
+    return;
+  }
+
+  let minValue = Math.min(...values);
+  let maxValue = Math.max(...values);
+  if (maxValue === minValue) {
+    maxValue += 1;
+    minValue -= 1;
+  }
+  const pad = (maxValue - minValue) * 0.08;
+  minValue -= pad;
+  maxValue += pad;
+
+  const yOf = (value: number): number =>
+    plot.bottom - ((value - minValue) / (maxValue - minValue)) * (plot.bottom - plot.top);
+  const lastIndex = Math.max(1, slots.length - 1);
+  const xOf = (index: number): number =>
+    plot.left + (index / lastIndex) * (plot.right - plot.left);
+
+  // 横向网格 + Y 轴刻度
+  const rows = 4;
+  ctx.font = `500 22px ${FONT}`;
+  ctx.textAlign = "right";
+  for (let row = 0; row <= rows; row += 1) {
+    const value = maxValue - ((maxValue - minValue) * row) / rows;
+    const y = yOf(value);
+    ctx.strokeStyle = theme.grid;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(plot.left, y);
+    ctx.lineTo(plot.right, y);
+    ctx.stroke();
+    ctx.fillStyle = theme.muted;
+    ctx.fillText(formatYi(value), plot.left - 14, y + 8);
+  }
+
+  // 零轴
+  if (minValue < 0 && maxValue > 0) {
+    ctx.strokeStyle = theme.axis;
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.moveTo(plot.left, yOf(0));
+    ctx.lineTo(plot.right, yOf(0));
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // X 轴时间刻度
+  ctx.textAlign = "center";
+  ctx.fillStyle = theme.muted;
+  ctx.font = `500 22px ${FONT}`;
+  const tickIndexes = [0, 0.25, 0.5, 0.75, 1].map((fraction) => Math.round(fraction * lastIndex));
+  for (const index of tickIndexes) {
+    const x = xOf(index);
+    ctx.fillText(slots[Math.min(slots.length - 1, index)] || "", x, plot.bottom + 38);
+  }
+
+  // 曲线
+  const head = progress * lastIndex;
+  const headIndex = Math.floor(head);
+  const tail = head - headIndex;
+
+  series.forEach((item, seriesIndex) => {
+    const color = palette[seriesIndex % palette.length];
+    const limit = progress >= 1 ? lastIndex : headIndex;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3.2;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+
+    let started = false;
+    let lastX = 0;
+    let lastY = 0;
+    let lastValue: number | null = null;
+    ctx.beginPath();
+    for (let index = 0; index <= limit; index += 1) {
+      const value = item.points[index];
+      if (value == null || !Number.isFinite(value)) {
+        started = false;
+        continue;
+      }
+      const x = xOf(index);
+      const y = yOf(value);
+      if (!started) {
+        ctx.moveTo(x, y);
+        started = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+      lastX = x;
+      lastY = y;
+      lastValue = value;
+    }
+    if (progress < 1 && tail > 0 && lastValue != null) {
+      const next = item.points[Math.min(item.points.length - 1, headIndex + 1)];
+      const base = item.points[headIndex] ?? lastValue;
+      if (next != null && Number.isFinite(next)) {
+        const value = base + (next - base) * tail;
+        lastX = xOf(head);
+        lastY = yOf(value);
+        ctx.lineTo(lastX, lastY);
+        lastValue = value;
+      }
+    }
+    ctx.stroke();
+
+    if (lastValue != null) {
+      ctx.beginPath();
+      ctx.arc(lastX, lastY, 5, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+  });
+
+  // 时间游标
+  if (progress < 1) {
+    const x = xOf(head);
+    ctx.strokeStyle = theme.axis;
+    ctx.setLineDash([5, 7]);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x, plot.top);
+    ctx.lineTo(x, plot.bottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = theme.muted;
+    ctx.font = `600 22px ${FONT}`;
+    ctx.textAlign = x > plot.right - 90 ? "right" : "left";
+    const labelIndex = Math.min(slots.length - 1, Math.round(head));
+    ctx.fillText(slots[labelIndex] || "", x + (x > plot.right - 90 ? -8 : 8), plot.top - 12);
+  }
+
+  // 末端标签
+  const labelAlpha = clamp((progress - 0.92) / 0.08, 0, 1);
+  if (labelAlpha > 0) {
+    const rowsOf = series
+      .map((item, index) => {
+        let value: number | null = null;
+        for (let i = item.points.length - 1; i >= 0; i -= 1) {
+          const candidate = item.points[i];
+          if (candidate != null && Number.isFinite(candidate)) {
+            value = candidate;
+            break;
+          }
+        }
+        return { name: item.board_name, value, color: palette[index % palette.length], y: 0 };
+      })
+      .filter((row) => row.value != null)
+      .map((row) => ({ ...row, y: yOf(row.value as number) }))
+      .sort((a, b) => a.y - b.y);
+
+    const gap = 46;
+    let previous = plot.top - 14;
+    for (const row of rowsOf) {
+      if (row.y < previous + gap) row.y = previous + gap;
+      previous = row.y;
+    }
+    const overflow = previous - plot.bottom;
+    if (overflow > 0) {
+      for (const row of rowsOf) row.y -= overflow;
+    }
+
+    ctx.globalAlpha = alpha * labelAlpha;
+    ctx.textAlign = "left";
+    for (const row of rowsOf) {
+      ctx.fillStyle = row.color;
+      ctx.font = `600 21px ${FONT}`;
+      ctx.fillText(row.name, plot.right + 18, row.y + 4);
+      ctx.fillStyle = theme.muted;
+      ctx.font = `500 19px ${FONT}`;
+      ctx.fillText(formatYi(row.value as number), plot.right + 18, row.y + 28);
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawEmpty(ctx: CanvasRenderingContext2D, theme: (typeof THEMES)[keyof typeof THEMES]): void {
+  ctx.textAlign = "center";
+  ctx.fillStyle = theme.text;
+  ctx.font = `700 52px ${FONT}`;
+  ctx.fillText("板块资金流向", W / 2, H / 2 - 30);
+  ctx.fillStyle = theme.muted;
+  ctx.font = `500 32px ${FONT}`;
+  ctx.fillText("暂无数据", W / 2, H / 2 + 46);
+}
+
+function drawFrame(progress: number): void {
+  const canvas = canvasEl.value;
+  const ctx = canvas?.getContext("2d");
+  if (!canvas || !ctx) return;
+  const theme = THEMES[themeKey];
+
+  ctx.clearRect(0, 0, W, H);
+  drawBackground(ctx, theme);
+
+  if (!ready) {
+    drawEmpty(ctx, theme);
+    return;
+  }
+
+  const introEnd = 0.1;
+  const plotEnd = 0.9;
+  const introAlpha = clamp(progress / (introEnd * 0.8), 0, 1);
+  const rawPlot = clamp((progress - introEnd) / (plotEnd - introEnd), 0, 1);
+  const plot = ease(rawPlot);
+
+  drawHeader(ctx, theme, introAlpha);
+
+  const panelA: Panel = { x: 44, y: 256, w: W - 88, h: 700 };
+  const panelB: Panel = { x: 44, y: 1000, w: W - 88, h: 700 };
+  const cutoffLabel = session === "am" ? "11:30" : "15:00";
+
+  drawPanel(ctx, theme, panelA, "主力净流入 TOP" + top, `截止 ${cutoffLabel}`, inflow, theme.inflow, plot, introAlpha);
+  drawPanel(ctx, theme, panelB, "主力净流出 TOP" + top, `截止 ${cutoffLabel}`, outflow, theme.outflow, plot, introAlpha);
+
+  ctx.save();
+  ctx.globalAlpha = introAlpha * 0.9;
+  ctx.textAlign = "center";
+  ctx.fillStyle = theme.muted;
+  ctx.font = `500 24px ${FONT}`;
+  ctx.fillText("数据来源：腾讯财经 · 主力净额 = 超大单 + 大单", W / 2, 1776);
+  ctx.font = `500 22px ${FONT}`;
+  ctx.fillText("历史数据不构成投资建议", W / 2, 1820);
+  ctx.restore();
+  void seconds;
+}
+
+function setupRenderer(): void {
+  const canvas = canvasEl.value;
+  const ctx = canvas?.getContext("2d");
+  if (!canvas || !ctx) return;
+  drawFrame(0);
+  window.__renderVideoFrame = (frameIndex: number, totalFrames: number) => {
+    const total = Math.max(1, totalFrames);
+    drawFrame(Math.min(1, Math.max(0, frameIndex / (total - 1))));
+    return canvas.toDataURL("image/png");
+  };
+  window.__videoRendererReady = true;
+}
+
+declare global {
+  interface Window {
+    __renderVideoFrame?: (frameIndex: number, totalFrames: number) => string;
+    __videoRendererReady?: boolean;
+  }
+}
+
+onMounted(async () => {
+  parseQuery();
+  if (renderMode.value) document.body.style.margin = "0";
+  try {
+    await loadData();
+  } catch (exc) {
+    ready = false;
+    hint.value = `数据加载失败：${exc instanceof Error ? exc.message : String(exc)}`;
+  }
+  setupRenderer();
+});
+</script>
+
+<style scoped>
+.sf-render-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+}
+
+.canvas-wrap {
+  width: min(360px, 90vw);
+}
+
+canvas {
+  width: 100%;
+  height: auto;
+  border-radius: 16px;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.22);
+}
+
+.hint {
+  color: #64748b;
+  font-size: 13px;
+  text-align: center;
+  max-width: 420px;
+}
+</style>

@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 import sys
@@ -11,99 +11,182 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app.core.database import Base  # noqa: E402
-from app.data_sources.eastmoney_sector_fund_client import EastmoneySectorFundClient  # noqa: E402
-from app.models.sector_fund import SectorFundFlowBatch, SectorFundFlowItem  # noqa: E402
-from app.services.sector_fund_flow_service import intraday_series, is_collection_time, latest_rank  # noqa: E402
+from app.data_sources.tencent_board_fund_client import (  # noqa: E402
+    SHANGHAI_TZ,
+    TencentBoardFundClient,
+    current_session_minute,
+)
+from app.models.sector_fund import SectorFundBoard, SectorFundMinute  # noqa: E402
+from app.services import sector_fund_flow_service as service  # noqa: E402
 
 
-class EastmoneySectorFundClientTest(unittest.TestCase):
-    def test_maps_today_fields(self) -> None:
-        client = EastmoneySectorFundClient()
-        client._request = lambda _params: {
-            "data": {
-                "diff": [
+class TencentBoardFundClientTest(unittest.TestCase):
+    def test_parse_quotes_from_qt_line(self) -> None:
+        line = (
+            'v_pt01801780="2~银行~01801780~4403.48~4433.35~4417.24~50022600.0000' + "~0" * 24 + '~~20261214150006~-29.87~-0.67~4430.11~4365.84";'
+        )
+        boards = TencentBoardFundClient._parse_quotes(line, "industry")
+        self.assertEqual(len(boards), 1)
+        self.assertEqual(boards[0]["board_code"], "01801780")
+        self.assertEqual(boards[0]["board_name"], "银行")
+        self.assertEqual(boards[0]["board_type"], "industry")
+        self.assertEqual(boards[0]["pre_close"], Decimal("4433.35"))
+
+    def test_get_board_series_parses_minutes(self) -> None:
+        client = TencentBoardFundClient()
+        client._fetch_fund = lambda _code: {  # type: ignore[assignment]
+            "todayFundTrend": {
+                "minList": [
                     {
-                        "f12": "BK1001",
-                        "f14": "测试行业",
-                        "f3": 2.5,
-                        "f62": 123456789,
-                        "f184": 8.4,
-                        "f204": "代表股票",
-                        "f205": "600001",
-                        "f124": 1783656000,
-                    }
+                        "time": "202612140930",
+                        "Price": "2988.94",
+                        "MainNetInflow": "1035942850",
+                        "SuperNetInflow": "1196534960",
+                        "BigNetInflow": "-160592110",
+                        "NormalNetInflow": "-634382252",
+                        "SmallNetInflow": "-401560598",
+                        "MainInflow": "14723978562",
+                        "MainOutflow": "13688035712",
+                    },
+                    {
+                        "time": "202612140931",
+                        "Price": "2991.14",
+                        "MainNetInflow": "1425176427",
+                        "SuperNetInflow": "1617277796",
+                        "BigNetInflow": "-192105823",
+                        "NormalNetInflow": "-902857944",
+                        "SmallNetInflow": "-522314028",
+                        "MainInflow": "20524497384",
+                        "MainOutflow": "19099325412",
+                    },
                 ]
             }
         }
 
-        rows, source_time = client.get_rank("industry", "today")
+        payload = client.get_board_series("01801780")
+        self.assertIsNotNone(payload)
+        assert payload is not None
+        self.assertEqual(payload["board_code"], "01801780")
+        self.assertEqual(payload["trade_date"], date(2026, 12, 14))
+        self.assertEqual(len(payload["points"]), 2)
+        self.assertEqual(payload["points"][0]["minute"], time(9, 30))
+        self.assertEqual(payload["points"][0]["main_net"], Decimal("1035942850"))
+        self.assertEqual(payload["points"][1]["super_net"], Decimal("1617277796"))
 
-        self.assertEqual(rows[0]["sector_code"], "BK1001")
-        self.assertEqual(rows[0]["sector_name"], "测试行业")
-        self.assertEqual(rows[0]["main_net_inflow"], Decimal("123456789"))
-        self.assertEqual(rows[0]["top_stock_code"], "600001")
-        self.assertIsNotNone(source_time.tzinfo)
+
+class SessionTimeTest(unittest.TestCase):
+    def test_boundaries(self) -> None:
+        monday = date(2026, 12, 14)
+        at = lambda value: datetime.combine(  # noqa: E731
+            monday, datetime.strptime(value, "%H:%M").time(), SHANGHAI_TZ
+        )
+        self.assertIsNotNone(current_session_minute(at("09:30")))
+        self.assertIsNotNone(current_session_minute(at("11:30")))
+        self.assertIsNone(current_session_minute(at("11:35")))
+        self.assertIsNotNone(current_session_minute(at("13:00")))
+        self.assertIsNotNone(current_session_minute(at("15:00")))
+        self.assertIsNone(current_session_minute(at("15:05")))
+        saturday = datetime(2026, 12, 12, 10, 0, tzinfo=SHANGHAI_TZ)
+        self.assertIsNone(current_session_minute(saturday))
 
 
-class SectorFundFlowServiceTest(unittest.TestCase):
+class FakeClient:
+    """最小的腾讯客户端替身：两个板块、每个板块 3 个分钟点。"""
+
+    source = "tencent"
+
+    def scan_boards(self) -> list[dict]:
+        return [
+            {"board_code": "01801780", "board_name": "银行", "board_type": "industry"},
+            {"board_code": "02003596", "board_name": "融资融券", "board_type": "concept"},
+        ]
+
+    def get_quotes(self, codes: list[str]) -> dict[str, dict]:
+        return {
+            "01801780": {"board_name": "银行", "pre_close": Decimal("4400"), "price": Decimal("4433"), "pct_change": Decimal("0.75")},
+            "02003596": {"board_name": "融资融券", "pre_close": Decimal("2900"), "price": Decimal("2986"), "pct_change": Decimal("2.97")},
+        }
+
+    def get_boards_series(self, codes: list[str]) -> dict[str, dict]:
+        trade_date = date(2026, 12, 14)
+        minutes = [time(9, 30), time(9, 31), time(9, 32)]
+        result: dict[str, dict] = {}
+        for code, base in (("01801780", 100), ("02003596", -50)):
+            result[code] = {
+                "board_code": code,
+                "trade_date": trade_date,
+                "points": [
+                    {
+                        "minute": minute,
+                        "price": Decimal("4400") + index,
+                        "main_net": Decimal(str(base + index * 10)),
+                        "super_net": Decimal(str(base)),
+                        "big_net": Decimal(str(index)),
+                        "normal_net": Decimal("0"),
+                        "small_net": Decimal("0"),
+                        "main_in": Decimal("1000"),
+                        "main_out": Decimal("900"),
+                    }
+                    for index, minute in enumerate(minutes)
+                ],
+            }
+        return result
+
+
+class SectorFundServiceTest(unittest.TestCase):
     def setUp(self) -> None:
         self.engine = create_engine("sqlite:///:memory:")
         Base.metadata.create_all(self.engine)
         self.db = Session(self.engine)
+        self._session_local = service.SessionLocal if hasattr(service, "SessionLocal") else None
 
     def tearDown(self) -> None:
         self.db.close()
         self.engine.dispose()
 
-    def test_collection_session_boundaries(self) -> None:
-        tz = timezone(timedelta(hours=8))
-        monday = date(2026, 7, 13)
-        at = lambda value: datetime.combine(monday, datetime.strptime(value, "%H:%M").time(), tz)
-        self.assertTrue(is_collection_time(at("09:30")))
-        self.assertTrue(is_collection_time(at("11:30")))
-        self.assertFalse(is_collection_time(at("11:35")))
-        self.assertTrue(is_collection_time(at("15:00")))
-
-    def test_intraday_uses_final_snapshot_top_five(self) -> None:
-        trade_date = date(2026, 7, 10)
-        times = [datetime(2026, 7, 10, 9, 30), datetime(2026, 7, 10, 9, 35), datetime(2026, 7, 10, 9, 40)]
-        for batch_index, captured_at in enumerate(times):
-            batch = SectorFundFlowBatch(
-                sector_type="industry",
-                window="today",
-                trade_date=trade_date,
-                captured_at=captured_at,
-                source="test",
-                row_count=6,
-            )
-            self.db.add(batch)
-            self.db.flush()
-            for sector_index in range(6):
-                self.db.add(
-                    SectorFundFlowItem(
-                        batch_id=batch.id,
-                        rank=sector_index + 1,
-                        sector_code=f"BK{sector_index}",
-                        sector_name=f"板块{sector_index}",
-                        pct_change=Decimal(str(sector_index)),
-                        main_net_inflow=Decimal(str((sector_index + 1) * 100 + batch_index)),
-                        main_net_ratio=Decimal("1"),
-                    )
+    def test_rank_and_video_payload(self) -> None:
+        trade_date = date(2026, 12, 14)
+        rows = [
+            ("01801780", "银行", "industry", time(9, 30), Decimal("100")),
+            ("01801780", "银行", "industry", time(11, 30), Decimal("160")),
+            ("01801780", "银行", "industry", time(15, 0), Decimal("200")),
+            ("02003596", "融资融券", "concept", time(9, 30), Decimal("-50")),
+            ("02003596", "融资融券", "concept", time(11, 30), Decimal("-70")),
+            ("02003596", "融资融券", "concept", time(15, 0), Decimal("-90")),
+        ]
+        for code, name, board_type, minute, main_net in rows:
+            self.db.add(
+                SectorFundMinute(
+                    board_code=code,
+                    board_name=name,
+                    board_type=board_type,
+                    trade_date=trade_date,
+                    minute=minute,
+                    main_net=main_net,
+                    pct_change=Decimal("1.5"),
+                    price=Decimal("3000"),
                 )
+            )
         self.db.commit()
 
-        result = intraday_series(self.db, "industry", trade_date)
+        rank = service.latest_rank(self.db, trade_date, None, None, 5)
+        self.assertEqual(rank["minute"], "15:00")
+        self.assertEqual(rank["inflow"][0]["board_name"], "银行")
+        self.assertEqual(rank["outflow"][0]["board_name"], "融资融券")
 
-        self.assertEqual(result["collected_slots"], 3)
-        self.assertEqual([row["sector_code"] for row in result["series"]], ["BK5", "BK4", "BK3", "BK2", "BK1"])
-        first_series = result["series"][0]
-        self.assertEqual(first_series["points"][0]["main_net_inflow"], Decimal("600"))
-        self.assertEqual(first_series["points"][2]["main_net_inflow"], Decimal("602"))
-        self.assertIsNone(first_series["points"][3]["main_net_inflow"])
+        morning = service.video_payload(self.db, trade_date, "am", 5)
+        self.assertEqual(morning["minute"], "11:30")
+        self.assertEqual(len(morning["slots"]), 2)
+        self.assertEqual(morning["inflow"][0]["points"], [100.0, 160.0])
 
-        rank = latest_rank(self.db, "industry", "today", trade_date, 3)
-        self.assertEqual(rank["captured_at"], times[-1])
-        self.assertEqual(len(rank["rows"]), 3)
+        full = service.video_payload(self.db, trade_date, "pm", 5)
+        self.assertEqual(full["minute"], "15:00")
+        self.assertEqual(full["outflow"][0]["points"], [-50.0, -70.0, -90.0])
+
+        filtered = service.intraday_series(self.db, trade_date, "industry", None, None, 5)
+        self.assertEqual([item["board_code"] for item in filtered["series"]], ["01801780"])
+
+        self.assertEqual(service.available_dates(self.db), [trade_date])
 
 
 if __name__ == "__main__":

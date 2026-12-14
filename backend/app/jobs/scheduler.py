@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import date, datetime
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -26,6 +27,111 @@ def load_scheduler_jobs(scheduler: BackgroundScheduler) -> None:
             _add_job(scheduler, config)
     finally:
         db.close()
+    register_sector_fund_jobs(scheduler)
+
+
+def register_sector_fund_jobs(scheduler: BackgroundScheduler) -> None:
+    """板块资金流：交易时段每 5 分钟采集（接口返回整条分钟序列），11:30 / 15:00 出视频。"""
+    scheduler.add_job(
+        _collect_sector_fund,
+        CronTrigger(day_of_week="mon-fri", hour="9-11,13-15", minute="*/5", timezone="Asia/Shanghai"),
+        id="sector_fund_intraday",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=180,
+    )
+    scheduler.add_job(
+        _collect_sector_fund,
+        CronTrigger(day_of_week="mon-fri", hour=15, minute=1, timezone="Asia/Shanghai"),
+        id="sector_fund_close",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=600,
+    )
+    for job_id, hour, minute, session in (
+        ("sector_fund_video_am", 11, 33, "am"),
+        ("sector_fund_video_pm", 15, 4, "pm"),
+    ):
+        scheduler.add_job(
+            _render_sector_fund_videos,
+            CronTrigger(day_of_week="mon-fri", hour=hour, minute=minute, timezone="Asia/Shanghai"),
+            args=[session],
+            id=job_id,
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=900,
+        )
+    scheduler.add_job(
+        _purge_sector_fund,
+        CronTrigger(day_of_week="mon-fri", hour=15, minute=40, timezone="Asia/Shanghai"),
+        id="sector_fund_purge",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=1800,
+    )
+
+
+def _collect_sector_fund() -> None:
+    from app.services.sector_fund_flow_service import collect_intraday
+
+    logger = logging.getLogger(__name__)
+    try:
+        result = collect_intraday()
+        logger.info("sector fund collect: %s", result)
+    except Exception:
+        logger.exception("sector fund collect crashed")
+
+
+def _render_sector_fund_videos(session: str) -> None:
+    """11:30 / 15:00 后为每个主题生成一支板块资金视频。"""
+    from app.services.job_service import create_job
+    from app.services.sector_fund_flow_service import local_now
+    from app.models.sector_fund import SectorFundMinute
+
+    logger = logging.getLogger(__name__)
+    themes = [item.strip() for item in os.getenv("QUANTOP_SECTOR_FUND_THEMES", "dark,light").split(",") if item.strip()]
+    top = int(os.getenv("QUANTOP_SECTOR_FUND_TOP", "10"))
+    seconds = int(os.getenv("QUANTOP_SECTOR_FUND_VIDEO_SECONDS", "30"))
+    trade_date = local_now().date()
+
+    db = SessionLocal()
+    try:
+        if db.query(SectorFundMinute).filter(SectorFundMinute.trade_date == trade_date).first() is None:
+            logger.warning("sector fund video skipped: no minute data for %s", trade_date)
+            return
+        for theme in themes:
+            job = create_job(
+                db,
+                "render_video",
+                {
+                    "kind": "sectorfund",
+                    "trade_date": trade_date.isoformat(),
+                    "session": session,
+                    "theme": theme,
+                    "top": top,
+                    "video_seconds": seconds,
+                    "quality": "1080",
+                },
+            )
+            logger.info("sector fund video job created: job=%s theme=%s session=%s", job.id, theme, session)
+    except Exception:
+        logger.exception("sector fund video job creation failed")
+    finally:
+        db.close()
+
+
+def _purge_sector_fund() -> None:
+    from app.services.sector_fund_flow_service import purge_old_data
+
+    logger = logging.getLogger(__name__)
+    try:
+        logger.info("sector fund purge: %s", purge_old_data())
+    except Exception:
+        logger.exception("sector fund purge failed")
 
 
 def reload_scheduler_jobs(scheduler: BackgroundScheduler) -> None:

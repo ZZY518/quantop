@@ -659,7 +659,7 @@ def list_video_tasks(limit: int = Query(default=60, ge=1, le=200), db: Session =
     return items
 
 
-KIND_LABELS = {"ranking": "榜单", "text": "心法", "inst": "机构", "stock": "个股"}
+KIND_LABELS = {"ranking": "榜单", "text": "心法", "inst": "机构", "stock": "个股", "sectorfund": "板块资金"}
 
 
 def _safe_name(value: str) -> str:
@@ -687,6 +687,11 @@ def _video_meta(job: Job, db: Session) -> dict:
     elif kind == "inst":
         tag = "机构动向"
         video_date = str(payload.get("as_of") or created_date)
+    elif kind == "sectorfund":
+        session = "午盘" if str(payload.get("session") or "pm") == "am" else "收盘"
+        theme = "浅色" if str(payload.get("theme") or "dark") == "light" else "深色"
+        tag = f"板块资金-{session}{theme}"
+        video_date = str(payload.get("trade_date") or created_date)
     else:
         symbol = str(payload.get("symbol") or "")
         asset = get_asset(db, symbol) if symbol else None
@@ -1277,6 +1282,123 @@ def create_rank_video_job(payload: dict, db: Session = Depends(get_db)):
         },
     )
     return {"job_id": job.id, "count": len(items), "as_of": as_of}
+
+
+@router.get("/market/sector-funds/basic")
+def get_sector_fund_basic(db: Session = Depends(get_db)):
+    from app.services.sector_fund_flow_service import (
+        BOARD_TYPE_LABELS,
+        available_dates,
+        keep_days,
+    )
+
+    dates = available_dates(db)
+    return {
+        "dates": [item.isoformat() for item in dates],
+        "board_types": [
+            {"key": key, "label": BOARD_TYPE_LABELS[key]} for key in BOARD_TYPE_LABELS
+        ],
+        "keep_days": keep_days(),
+    }
+
+
+@router.get("/market/sector-funds/intraday")
+def get_sector_fund_intraday(
+    trade_date: date | None = None,
+    board_type: str | None = None,
+    cutoff: str | None = None,
+    limit: int = Query(default=10, ge=1, le=30),
+    db: Session = Depends(get_db),
+):
+    from app.services.sector_fund_flow_service import intraday_series
+
+    cutoff_time = _parse_clock(cutoff, "cutoff")
+    return intraday_series(db, trade_date, board_type or None, None, cutoff_time, limit)
+
+
+@router.get("/market/sector-funds/rank")
+def get_sector_fund_rank(
+    trade_date: date | None = None,
+    board_type: str | None = None,
+    cutoff: str | None = None,
+    limit: int = Query(default=10, ge=1, le=30),
+    db: Session = Depends(get_db),
+):
+    from app.services.sector_fund_flow_service import latest_rank
+
+    return latest_rank(db, trade_date, board_type or None, _parse_clock(cutoff, "cutoff"), limit)
+
+
+@router.post("/market/sector-funds/collect")
+def post_sector_fund_collect(
+    background_tasks: BackgroundTasks, force: bool = True, db: Session = Depends(get_db)
+):
+    from app.services.sector_fund_flow_service import collect_intraday
+
+    background_tasks.add_task(collect_intraday, None, force)
+    return {"status": "queued", "force": force}
+
+
+@router.get("/market/sector-funds/video-data")
+def get_sector_fund_video_data(
+    trade_date: date | None = None,
+    session: str = "pm",
+    top: int = Query(default=10, ge=1, le=15),
+    db: Session = Depends(get_db),
+):
+    from app.services.sector_fund_flow_service import video_payload
+
+    return video_payload(db, trade_date, session if session in {"am", "pm"} else "pm", top)
+
+
+@router.post("/market/sector-funds/video")
+def post_sector_fund_video(
+    session: str = "pm",
+    theme: str = "dark",
+    top: int = Query(default=10, ge=1, le=15),
+    video_seconds: int = 30,
+    trade_date: date | None = None,
+    db: Session = Depends(get_db),
+):
+    from app.services.sector_fund_flow_service import local_now
+    from app.models.sector_fund import SectorFundMinute
+
+    if session not in {"am", "pm"}:
+        raise HTTPException(status_code=400, detail="session must be am or pm")
+    if theme not in {"dark", "light"}:
+        raise HTTPException(status_code=400, detail="theme must be dark or light")
+    target_date = trade_date or local_now().date()
+    if db.scalars(
+        select(SectorFundMinute.id).where(SectorFundMinute.trade_date == target_date).limit(1)
+    ).first() is None:
+        raise HTTPException(status_code=404, detail=f"no sector fund data for {target_date}")
+
+    job = create_job(
+        db,
+        "render_video",
+        {
+            "kind": "sectorfund",
+            "trade_date": target_date.isoformat(),
+            "session": session,
+            "theme": theme,
+            "top": top,
+            "video_seconds": max(10, min(90, video_seconds)),
+            "quality": "1080",
+        },
+    )
+    return {"job_id": job.id, "status": job.status}
+
+
+def _parse_clock(value: str | None, name: str):
+    if not value:
+        return None
+    from datetime import time as _time
+
+    try:
+        hour, minute = value.split(":")[:2]
+        return _time(int(hour), int(minute))
+    except (ValueError, AttributeError) as exc:
+        raise HTTPException(status_code=400, detail=f"invalid {name}: {value}") from exc
 
 
 @router.get("/market/us-sectors")

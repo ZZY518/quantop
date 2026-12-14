@@ -135,6 +135,11 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
             raise ValueError("ranking payload requires items")
         if theme not in {"dark", "warm", "tech"}:
             raise ValueError(f"unsupported video theme: {theme}")
+    elif kind == "sectorfund":
+        if str(payload.get("session") or "pm") not in {"am", "pm"}:
+            raise ValueError(f"unsupported sector fund session: {payload.get('session')}")
+        if theme not in {"dark", "light"}:
+            raise ValueError(f"unsupported sector fund theme: {theme}")
     else:
         if not symbol or not buy_date:
             raise ValueError("render_video payload requires symbol and buy_date")
@@ -219,6 +224,20 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
                     f"{item['symbol']}|{item['name']}|{item['pct']}|{item.get('break_pct') or ''}"
                     for item in payload.get("items") or []
                 ),
+            }
+        )
+    elif kind == "sectorfund":
+        page = "/sectorfund-render"
+        query = urlencode(
+            {
+                "render": "1",
+                "kind": "sectorfund",
+                "trade_date": str(payload.get("trade_date") or ""),
+                "session": str(payload.get("session") or "pm"),
+                "top": int(payload.get("top") or 10),
+                "theme": theme,
+                "video_seconds": video_seconds,
+                "quality": quality,
             }
         )
     else:

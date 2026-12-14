@@ -23,6 +23,8 @@ import UsConceptsView from "@/views/UsConceptsView.vue";
 import QdiiView from "@/views/QdiiView.vue";
 import HuaweiChainView from "@/views/HuaweiChainView.vue";
 import NewHighView from "@/views/NewHighView.vue";
+import SectorFundsView from "@/views/SectorFundsView.vue";
+import SectorFundRenderView from "@/views/SectorFundRenderView.vue";
 
 const router = createRouter({
   history: createWebHistory(),
@@ -37,6 +39,7 @@ const router = createRouter({
     { path: "/qdii", component: QdiiView },
     { path: "/huawei", component: HuaweiChainView },
     { path: "/new-highs", component: NewHighView },
+    { path: "/sector-funds", component: SectorFundsView },
     { path: "/sync", component: SyncView },
     { path: "/scheduler", component: SchedulerView },
     {
@@ -57,6 +60,7 @@ const router = createRouter({
     { path: "/rank-video", component: RankVideoView },
     { path: "/text-render", component: TextRenderView },
     { path: "/inst-render", component: InstRenderView },
+    { path: "/sectorfund-render", component: SectorFundRenderView },
     { path: "/rank", redirect: "/video/rank" },
     { path: "/text-video", redirect: "/video/text" },
     { path: "/institution", redirect: "/video/inst" },

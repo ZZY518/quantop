@@ -1,5 +1,6 @@
 from app.models.sync_log import SyncTaskLog
 from app.models.scheduler_config import SchedulerConfig
+from app.models.sector_fund import SectorFundBoard, SectorFundMinute
 from app.models.domain import (
     Asset,
     BacktestEquity,
@@ -16,6 +17,8 @@ from app.models.domain import (
 __all__ = [
     "SyncTaskLog",
     "SchedulerConfig",
+    "SectorFundBoard",
+    "SectorFundMinute",
     "Asset",
     "MarketBar",
     "FactorValue",
