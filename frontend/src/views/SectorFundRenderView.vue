@@ -130,9 +130,9 @@ function parseQuery(): void {
   const params = new URLSearchParams(window.location.search);
   renderMode.value = params.get("render") === "1";
   themeKey = params.get("theme") === "light" ? "light" : "dark";
-  seconds = clamp(Number(params.get("video_seconds") || 30), 8, 120);
-  top = clamp(Number(params.get("top") || 10), 1, 15);
   session = params.get("session") === "am" ? "am" : "pm";
+  seconds = clamp(Number(params.get("video_seconds") || (session === "am" ? 10 : 20)), 8, 120);
+  top = clamp(Number(params.get("top") || 10), 1, 15);
   tradeDate = params.get("trade_date") || "";
 }
 

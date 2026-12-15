@@ -1373,7 +1373,7 @@ def post_sector_fund_video(
     session: str = "pm",
     theme: str = "dark",
     top: int = Query(default=10, ge=1, le=15),
-    video_seconds: int = 30,
+    video_seconds: int | None = None,
     trade_date: date | None = None,
     db: Session = Depends(get_db),
 ):
@@ -1399,7 +1399,7 @@ def post_sector_fund_video(
             "session": session,
             "theme": theme,
             "top": top,
-            "video_seconds": max(10, min(90, video_seconds)),
+            "video_seconds": max(8, min(90, video_seconds or (10 if session == "am" else 20))),
             "quality": "1080",
         },
     )

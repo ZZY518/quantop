@@ -294,7 +294,7 @@ async function makeVideo(theme: "dark" | "light"): Promise<void> {
   videoBusy.value = true;
   videoMessage.value = "";
   try {
-    const query = new URLSearchParams({ session: "pm", theme, top: "10", video_seconds: "30" });
+    const query = new URLSearchParams({ session: "pm", theme, top: "10", video_seconds: "20" });
     if (selectedDate.value) query.set("trade_date", selectedDate.value);
     const result = await apiPost<{ job_id: number }>(`/market/sector-funds/video?${query.toString()}`);
     videoMessage.value = `已提交渲染任务 #${result.job_id}，可在「视频制作 → 视频库」查看`;
