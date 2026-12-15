@@ -304,42 +304,97 @@ def collect_intraday(
                 )
 
         inserted = 0
+        updated = 0
         if rows_out:
-            existing = {
-                (row[0], row[1])
-                for row in db.execute(
-                    select(SectorFundMinute.board_code, SectorFundMinute.minute).where(
-                        SectorFundMinute.trade_date == trade_date
+            existing_rows = db.execute(
+                select(
+                    SectorFundMinute.id,
+                    SectorFundMinute.board_code,
+                    SectorFundMinute.minute,
+                    SectorFundMinute.price,
+                    SectorFundMinute.pct_change,
+                    SectorFundMinute.main_net,
+                    SectorFundMinute.super_net,
+                    SectorFundMinute.big_net,
+                    SectorFundMinute.normal_net,
+                    SectorFundMinute.small_net,
+                    SectorFundMinute.main_in,
+                    SectorFundMinute.main_out,
+                ).where(SectorFundMinute.trade_date == trade_date)
+            ).all()
+            existing = {(row[1], row[2]): row for row in existing_rows}
+
+            def _num(value):
+                return None if value is None else float(value)
+
+            new_rows: list[dict] = []
+            updates: list[dict] = []
+            for row in rows_out:
+                key = (row["board_code"], row["minute"])
+                fresh = (
+                    row["price"],
+                    row["pct_change"],
+                    row["main_net"],
+                    row["super_net"],
+                    row["big_net"],
+                    row["normal_net"],
+                    row["small_net"],
+                    row["main_in"],
+                    row["main_out"],
+                )
+                old_row = existing.get(key)
+                if old_row is None:
+                    new_rows.append(
+                        {
+                            "board_code": row["board_code"],
+                            "board_name": row["board_name"],
+                            "board_type": row["board_type"],
+                            "trade_date": trade_date,
+                            "minute": row["minute"],
+                            "price": row["price"],
+                            "pct_change": row["pct_change"],
+                            "main_net": row["main_net"],
+                            "super_net": row["super_net"],
+                            "big_net": row["big_net"],
+                            "normal_net": row["normal_net"],
+                            "small_net": row["small_net"],
+                            "main_in": row["main_in"],
+                            "main_out": row["main_out"],
+                            "source": "tencent",
+                            "created_at": datetime.utcnow(),
+                        }
                     )
-                ).all()
-            }
-            payload = [
-                {
-                    "board_code": row["board_code"],
-                    "board_name": row["board_name"],
-                    "board_type": row["board_type"],
-                    "trade_date": trade_date,
-                    "minute": row["minute"],
-                    "price": row["price"],
-                    "pct_change": row["pct_change"],
-                    "main_net": row["main_net"],
-                    "super_net": row["super_net"],
-                    "big_net": row["big_net"],
-                    "normal_net": row["normal_net"],
-                    "small_net": row["small_net"],
-                    "main_in": row["main_in"],
-                    "main_out": row["main_out"],
-                    "source": "tencent",
-                    "created_at": datetime.utcnow(),
-                }
-                for row in rows_out
-                if (row["board_code"], row["minute"]) not in existing
-            ]
-            if payload:
-                for index in range(0, len(payload), 2000):
-                    db.bulk_insert_mappings(SectorFundMinute, payload[index : index + 2000])
+                    continue
+                old_values = tuple(_num(value) for value in old_row[3:])
+                fresh_values = tuple(_num(value) for value in fresh)
+                if old_values == fresh_values:
+                    continue
+                # 上游会先给全 0、稍后补上细项（或修正数值）→ 已有行按新值覆盖
+                updates.append(
+                    {
+                        "id": old_row[0],
+                        "price": row["price"],
+                        "pct_change": row["pct_change"],
+                        "main_net": row["main_net"],
+                        "super_net": row["super_net"],
+                        "big_net": row["big_net"],
+                        "normal_net": row["normal_net"],
+                        "small_net": row["small_net"],
+                        "main_in": row["main_in"],
+                        "main_out": row["main_out"],
+                    }
+                )
+
+            if new_rows:
+                for index in range(0, len(new_rows), 2000):
+                    db.bulk_insert_mappings(SectorFundMinute, new_rows[index : index + 2000])
+                inserted = len(new_rows)
+            if updates:
+                for index in range(0, len(updates), 2000):
+                    db.bulk_update_mappings(SectorFundMinute, updates[index : index + 2000])
+                updated = len(updates)
+            if inserted or updated:
                 db.commit()
-                inserted = len(payload)
 
         return {
             "status": "collected",
@@ -348,6 +403,7 @@ def collect_intraday(
             "trade_date": trade_date.isoformat(),
             "boards": len(series_map),
             "inserted": inserted,
+            "updated": updated,
         }
     except Exception as exc:  # noqa: BLE001
         db.rollback()
@@ -783,7 +839,28 @@ def latest_rank(
     }
 
 
-def _board_slots(db: Session, trade_date: date, cutoff: time | None, source: str | None = None) -> list[time]:
+def trading_slots() -> list[time]:
+    """全天分钟刻度：09:30-11:30 + 13:00-15:00（固定 242 个槽位，不随已采集数据伸缩）。"""
+    slots: list[time] = []
+    cursor = datetime.combine(date.today(), time(9, 30))
+    end_am = datetime.combine(date.today(), time(11, 30))
+    while cursor <= end_am:
+        slots.append(cursor.time())
+        cursor += timedelta(minutes=1)
+    cursor = datetime.combine(date.today(), time(13, 0))
+    end_pm = datetime.combine(date.today(), time(15, 0))
+    while cursor <= end_pm:
+        slots.append(cursor.time())
+        cursor += timedelta(minutes=1)
+    return slots
+
+
+def _board_slots(db: Session, trade_date: date, cutoff: time | None, source: str | None = None, full_day: bool = False) -> list[time]:
+    if full_day:
+        slots = trading_slots()
+        if cutoff is not None:
+            slots = [slot for slot in slots if slot <= cutoff]
+        return slots
     stmt = select(SectorFundMinute.minute).where(SectorFundMinute.trade_date == trade_date)
     if source:
         stmt = stmt.where(SectorFundMinute.source == source)
@@ -801,6 +878,7 @@ def intraday_series(
     cutoff: time | None = None,
     limit: int = 10,
     include_codes: list[str] | None = None,
+    full_day: bool = False,
 ) -> dict:
     """日内资金曲线：默认取最新一分钟净额 Top N（流入 + 流出），include_codes 里的板块一定包含。"""
     if trade_date is None:
@@ -816,7 +894,7 @@ def intraday_series(
     if include_codes:
         selected = list(dict.fromkeys([*selected, *include_codes]))
 
-    slots = _board_slots(db, trade_date, cutoff, source)
+    slots = _board_slots(db, trade_date, cutoff, source, full_day=full_day)
     slot_labels = [slot.strftime("%H:%M") for slot in slots]
     index_of = {slot: idx for idx, slot in enumerate(slots)}
 
@@ -966,9 +1044,13 @@ def video_payload(db: Session, trade_date: date | None, session: str = "pm", top
     include_codes = list(dict.fromkeys([*inflow_list, *outflow_list]))
 
     # 全天分钟刻度 + 全天曲线
-    full = intraday_series(db, trade_date, board_type=None, cutoff=None, limit=top, include_codes=include_codes)
-    # 截止 11:30 / 15:00 的排行（用来定 Top 榜和人气的方向）
-    stopped = intraday_series(db, trade_date, board_type=None, cutoff=cutoff, limit=top, include_codes=include_codes)
+    full = intraday_series(
+        db, trade_date, board_type=None, cutoff=None, limit=top, include_codes=include_codes, full_day=True
+    )
+    # 截止 11:30 / 15:00 的排行（用来定 Top 榜和人气的方向）；刻度固定全天，午盘只走到 11:30
+    stopped = intraday_series(
+        db, trade_date, board_type=None, cutoff=cutoff, limit=top, include_codes=include_codes, full_day=True
+    )
     if not full["series"] or not stopped["series"]:
         return empty
 

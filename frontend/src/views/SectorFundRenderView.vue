@@ -407,7 +407,14 @@ function drawPanel(
   ctx.textAlign = "center";
   ctx.fillStyle = theme.muted;
   ctx.font = `500 22px ${FONT}`;
-  const tickIndexes = [0, 0.25, 0.5, 0.75, 1].map((fraction) => Math.round(fraction * lastIndex));
+  // 固定全天刻度：09:30 / 10:30 / 13:00 / 14:00 / 15:00（找不到就退回比例刻度）
+  const wantedTicks = ["09:30", "10:30", "13:00", "14:00", "15:00"];
+  let tickIndexes = wantedTicks
+    .map((label) => slots.indexOf(label))
+    .filter((index) => index >= 0);
+  if (tickIndexes.length < 3) {
+    tickIndexes = [0, 0.25, 0.5, 0.75, 1].map((fraction) => Math.round(fraction * lastIndex));
+  }
   for (const index of tickIndexes) {
     const x = xOf(index);
     ctx.fillText(slots[Math.min(slots.length - 1, index)] || "", x, plot.bottom + 38);
@@ -541,7 +548,9 @@ function drawPanel(
     ctx.stroke();
 
     const labelIndex = Math.min(slots.length - 1, Math.round(head));
-    const timeText = slots[labelIndex] || "";
+    let timeText = slots[labelIndex] || "";
+    // 午盘数据通常到 11:29（腾讯最后一分钟滞后），动画走完时按收盘口径显示 11:30
+    if (session === "am" && Math.round(head) >= endIndex) timeText = "11:30";
     ctx.font = `700 22px ${FONT}`;
     const chipWidth = ctx.measureText(timeText).width + 26;
     const chipHeight = 34;
