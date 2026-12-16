@@ -195,7 +195,7 @@ def _push_sector_fund_video(session: str) -> None:
     logger = logging.getLogger(__name__)
     if os.getenv("QUANTOP_SECTOR_FUND_PUSH", "true").strip().lower() in {"0", "false", "no", "off"}:
         return
-    theme = os.getenv("QUANTOP_SECTOR_FUND_PUSH_THEME", "dark").strip() or "dark"
+    theme = os.getenv("QUANTOP_SECTOR_FUND_PUSH_THEME", "light").strip() or "light"
     script = Path(__file__).resolve().parents[3] / "scripts" / "push_sector_fund_video.py"
     try:
         result = subprocess.run(
@@ -238,7 +238,7 @@ def _render_sector_fund_videos(session: str) -> None:
     from app.models.sector_fund import SectorFundMinute
 
     logger = logging.getLogger(__name__)
-    themes = [item.strip() for item in os.getenv("QUANTOP_SECTOR_FUND_THEMES", "dark,light").split(",") if item.strip()]
+    themes = [item.strip() for item in os.getenv("QUANTOP_SECTOR_FUND_THEMES", "light").split(",") if item.strip()]
     top = int(os.getenv("QUANTOP_SECTOR_FUND_TOP", "10"))
     # 午盘 10 秒、收盘 20 秒
     default_seconds = "10" if session == "am" else "20"

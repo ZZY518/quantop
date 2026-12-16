@@ -1402,7 +1402,7 @@ def get_sector_fund_video_data(
 @router.post("/market/sector-funds/video")
 def post_sector_fund_video(
     session: str = "pm",
-    theme: str = "dark",
+    theme: str = "light",
     top: int = Query(default=10, ge=1, le=15),
     video_seconds: int | None = None,
     trade_date: date | None = None,
