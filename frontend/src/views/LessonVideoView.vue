@@ -30,6 +30,7 @@
           <select v-model="styleMode">
             <option value="dark">深色演示</option>
             <option value="light">浅色画报</option>
+            <option value="cartoon">浅蓝卡通（场景模板）</option>
           </select>
         </label>
         <label class="field">
@@ -40,6 +41,25 @@
             <option v-for="track in tracks" :key="track" :value="track">{{ track }}</option>
           </select>
         </label>
+      </div>
+
+      <div v-if="styleMode === 'cartoon'" class="cartoon-json">
+        <label class="field">
+          <span>卡通场景 JSON（整份，留空则用上面分段 + 需要手写 scenes.type/data）</span>
+        </label>
+        <textarea
+          v-model="cartoonJson"
+          rows="10"
+          spellcheck="false"
+          placeholder='{
+  "title": "单日大涨之后",
+  "subtitle": "K 线基础 · 第 5 集",
+  "video_seconds": 30,
+  "scenes": [
+    { "type": "stat", "title": "先看结论", "data": { "big": "-1.58%", "label": "10 天后平均", "rows": [], "bubble": "大涨之后反而亏？", "sec": 8 } }
+  ]
+}'
+        ></textarea>
       </div>
 
       <div class="scenes">
@@ -116,12 +136,15 @@ type Scene = {
   indicator?: string;
   image?: string;
   imageEffect?: string;
+  type?: string;
+  data?: Record<string, unknown>;
 };
 
 const title = ref("3 分钟搞懂 MACD");
 const subtitle = ref("第 1 课 · 指标入门");
 const music = ref("");
-const styleMode = ref<"dark" | "light">("dark");
+const styleMode = ref<"dark" | "light" | "cartoon">("dark");
+const cartoonJson = ref("");
 const tracks = ref<string[]>([]);
 const scenes = ref<Scene[]>([]);
 const creating = ref(false);
@@ -354,13 +377,31 @@ async function generate() {
   error.value = "";
   message.value = "";
   try {
-    const payload = {
-      title: title.value,
-      subtitle: subtitle.value,
-      music: music.value,
-      style: styleMode.value,
-      scenes: scenes.value.filter((scene) => scene.title || scene.text),
-    };
+    let payload: Record<string, unknown>;
+    if (styleMode.value === "cartoon" && cartoonJson.value.trim()) {
+      let doc: { title?: string; subtitle?: string; video_seconds?: number; scenes?: Scene[] };
+      try {
+        doc = JSON.parse(cartoonJson.value);
+      } catch (err) {
+        throw new Error(`卡通场景 JSON 解析失败：${err instanceof Error ? err.message : "格式错误"}`);
+      }
+      payload = {
+        title: doc.title || title.value,
+        subtitle: doc.subtitle || subtitle.value,
+        music: music.value,
+        style: "cartoon",
+        video_seconds: doc.video_seconds,
+        scenes: Array.isArray(doc.scenes) ? doc.scenes : [],
+      };
+    } else {
+      payload = {
+        title: title.value,
+        subtitle: subtitle.value,
+        music: music.value,
+        style: styleMode.value,
+        scenes: scenes.value.filter((scene) => scene.title || scene.text),
+      };
+    }
     const result = await apiPost<{ job_id: number; scenes: number; video_seconds: number }>(
       "/video/lesson-job",
       payload,

@@ -166,7 +166,10 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
 
     # ---- 渲染页与参数 ----
     if kind == "lesson":
-        page = "/video/lesson-render"
+        lesson_style = str(payload.get("style") or "dark")
+        if lesson_style not in {"dark", "light", "cartoon"}:
+            raise ValueError(f"unsupported lesson style: {lesson_style}")
+        page = "/video/lesson-cartoon-render" if lesson_style == "cartoon" else "/video/lesson-render"
         query = urlencode(
             {
                 "render": "1",
@@ -174,7 +177,7 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
                 "job": job_id,
                 "video_seconds": video_seconds,
                 "quality": quality,
-                "style": str(payload.get("style") or "dark"),
+                "style": lesson_style,
             }
         )
     elif kind == "inst":

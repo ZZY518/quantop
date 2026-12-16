@@ -1104,7 +1104,18 @@ def create_lesson_video_job(payload: dict, db: Session = Depends(get_db)):
             continue
         scene_title = str(scene.get("title") or "").strip()[:30]
         scene_text = str(scene.get("text") or "").strip()[:300]
-        if not scene_title and not scene_text:
+        scene_type = str(scene.get("type") or "").strip()[:20]
+        scene_data = scene.get("data")
+        if isinstance(scene_data, str):
+            try:
+                scene_data = json.loads(scene_data)
+            except Exception:
+                scene_data = {}
+        if not isinstance(scene_data, dict):
+            scene_data = {}
+        if len(json.dumps(scene_data, ensure_ascii=False)) > 4000:
+            raise HTTPException(status_code=400, detail="场景参数过大（data 限 4000 字符）")
+        if not scene_title and not scene_text and not scene_data:
             continue
         scenes.append(
             {
@@ -1117,10 +1128,16 @@ def create_lesson_video_job(payload: dict, db: Session = Depends(get_db)):
                 "image": str(scene.get("image") or ""),
                 "imageEffect": str(scene.get("imageEffect") or "zoom"),
                 "chart": str(scene.get("chart") or ""),
+                "type": scene_type,
+                "data": scene_data,
             }
         )
     if not scenes:
         raise HTTPException(status_code=400, detail="讲解内容都是空的")
+
+    style = str(payload.get("style") or "dark")
+    if style not in {"dark", "light", "cartoon"}:
+        raise HTTPException(status_code=400, detail=f"unsupported lesson style: {style}")
 
     seconds = payload.get("video_seconds")
     if not seconds:
@@ -1139,7 +1156,7 @@ def create_lesson_video_job(payload: dict, db: Session = Depends(get_db)):
             "video_seconds": seconds,
             "quality": str(payload.get("quality") or "1080"),
             "music": str(payload.get("music") or ""),
-            "style": str(payload.get("style") or "dark"),
+            "style": style,
         },
     )
     return {"job_id": job.id, "scenes": len(scenes), "video_seconds": seconds}
