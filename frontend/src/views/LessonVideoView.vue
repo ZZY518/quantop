@@ -124,6 +124,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import { useRoute } from "vue-router";
+
+const route = useRoute();
 import { apiGet, apiPost } from "@/lib/api";
 
 type Scene = {
@@ -415,6 +418,7 @@ async function generate() {
 }
 
 onMounted(() => {
+  if (String(route.query.style || "") === "cartoon") styleMode.value = "cartoon";
   loadMusic();
   loadTemplate();
 });
