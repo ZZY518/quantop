@@ -1,0 +1,238 @@
+{
+ "title": "MACD 金叉 全市场回测",
+ "rule": "DIF 上穿 DEA（12/26/9），金叉日收盘入场，持有 10 个交易日",
+ "since": "2014-01-01",
+ "until": "2026-11-18",
+ "scope": "指定标的",
+ "symbols": 8,
+ "cross_count": 907,
+ "base_count": 23251,
+ "groups": [
+  {
+   "name": "基准：随机一天",
+   "n": 23251,
+   "win10": 51.9,
+   "mean10": 0.86,
+   "excess10": 0.0
+  },
+  {
+   "name": "MACD 金叉 · 全部",
+   "n": 907,
+   "win10": 51.5,
+   "mean10": 0.58,
+   "excess10": 0.08
+  },
+  {
+   "name": "金叉 + 零轴上方",
+   "n": 351,
+   "win10": 46.7,
+   "mean10": 0.7,
+   "excess10": 0.23
+  },
+  {
+   "name": "金叉 + 量比 ≥ 1.2",
+   "n": 414,
+   "win10": 51.9,
+   "mean10": 1.32,
+   "excess10": 0.6
+  },
+  {
+   "name": "金叉 + 站上 60 日线",
+   "n": 490,
+   "win10": 48.2,
+   "mean10": 0.87,
+   "excess10": 0.33
+  },
+  {
+   "name": "金叉 + MA20 上行",
+   "n": 313,
+   "win10": 48.9,
+   "mean10": 1.17,
+   "excess10": 0.6
+  },
+  {
+   "name": "金叉 + 零轴上方 + 放量",
+   "n": 202,
+   "win10": 49.0,
+   "mean10": 1.46,
+   "excess10": 0.79
+  }
+ ],
+ "yearly": [
+  {
+   "year": "2014",
+   "n": 53,
+   "cross_win": 35.8,
+   "base_win": 45.5,
+   "cross_mean": -3.5,
+   "base_mean": -0.32
+  },
+  {
+   "year": "2015",
+   "n": 63,
+   "cross_win": 39.7,
+   "base_win": 47.7,
+   "cross_mean": 0.53,
+   "base_mean": 0.59
+  },
+  {
+   "year": "2016",
+   "n": 63,
+   "cross_win": 55.6,
+   "base_win": 50.5,
+   "cross_mean": 0.42,
+   "base_mean": -0.5
+  },
+  {
+   "year": "2017",
+   "n": 69,
+   "cross_win": 68.1,
+   "base_win": 66.6,
+   "cross_mean": 3.33,
+   "base_mean": 4.31
+  },
+  {
+   "year": "2018",
+   "n": 82,
+   "cross_win": 51.2,
+   "base_win": 45.4,
+   "cross_mean": -0.9,
+   "base_mean": -0.34
+  },
+  {
+   "year": "2019",
+   "n": 76,
+   "cross_win": 51.3,
+   "base_win": 61.0,
+   "cross_mean": 1.13,
+   "base_mean": 2.39
+  },
+  {
+   "year": "2020",
+   "n": 72,
+   "cross_win": 58.3,
+   "base_win": 60.7,
+   "cross_mean": 2.67,
+   "base_mean": 3.18
+  },
+  {
+   "year": "2021",
+   "n": 73,
+   "cross_win": 46.6,
+   "base_win": 46.8,
+   "cross_mean": 0.37,
+   "base_mean": 0.15
+  },
+  {
+   "year": "2022",
+   "n": 67,
+   "cross_win": 53.7,
+   "base_win": 48.0,
+   "cross_mean": 0.41,
+   "base_mean": -0.27
+  },
+  {
+   "year": "2023",
+   "n": 89,
+   "cross_win": 41.6,
+   "base_win": 43.0,
+   "cross_mean": -0.63,
+   "base_mean": -0.51
+  },
+  {
+   "year": "2024",
+   "n": 67,
+   "cross_win": 59.7,
+   "base_win": 54.3,
+   "cross_mean": 3.15,
+   "base_mean": 1.59
+  },
+  {
+   "year": "2025",
+   "n": 68,
+   "cross_win": 58.8,
+   "base_win": 54.2,
+   "cross_mean": 0.82,
+   "base_mean": 0.7
+  },
+  {
+   "year": "2026",
+   "n": 65,
+   "cross_win": 47.7,
+   "base_win": 48.1,
+   "cross_mean": -0.67,
+   "base_mean": -0.24
+  }
+ ],
+ "by_symbol": [
+  {
+   "symbol": "600036.SH",
+   "name": "招商银行",
+   "n": 123,
+   "win10": 48.0,
+   "mean10": -0.15,
+   "excess10": -0.55
+  },
+  {
+   "symbol": "000333.SZ",
+   "name": "美的集团",
+   "n": 122,
+   "win10": 53.3,
+   "mean10": 0.41,
+   "excess10": 0.17
+  },
+  {
+   "symbol": "600519.SH",
+   "name": "贵州茅台",
+   "n": 121,
+   "win10": 50.4,
+   "mean10": 1.09,
+   "excess10": 0.09
+  },
+  {
+   "symbol": "601318.SH",
+   "name": "中国平安",
+   "n": 121,
+   "win10": 57.9,
+   "mean10": 0.28,
+   "excess10": -0.01
+  },
+  {
+   "symbol": "002594.SZ",
+   "name": "比亚迪",
+   "n": 119,
+   "win10": 48.7,
+   "mean10": 0.47,
+   "excess10": -0.05
+  },
+  {
+   "symbol": "600900.SH",
+   "name": "长江电力",
+   "n": 115,
+   "win10": 50.4,
+   "mean10": 0.86,
+   "excess10": 0.47
+  },
+  {
+   "symbol": "600030.SH",
+   "name": "中信证券",
+   "n": 107,
+   "win10": 52.3,
+   "mean10": 0.69,
+   "excess10": -0.01
+  },
+  {
+   "symbol": "300750.SZ",
+   "name": "宁德时代",
+   "n": 79,
+   "win10": 50.6,
+   "mean10": 1.34,
+   "excess10": 0.86
+  }
+ ],
+ "notes": [
+  "基准 = 同期所有股票的所有交易日，同样持有 10 个交易日",
+  "超额 = 个股 10 日收益 − 当日全市场平均 10 日收益",
+  "样本：前复权日线，剔除上市不足 300 个交易日的标的"
+ ]
+}

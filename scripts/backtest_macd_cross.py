@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""全市场 MACD 金叉回测快照：给回测报告页 / 视频素材用。
+"""MACD 金叉回测快照：默认全市场，可指定几只票（--symbols）。
 
-输出 data/backtest/macd_cross.json
+输出 data/backtest/<out>.json（默认 macd_cross）
 """
 from __future__ import annotations
 
+import argparse
 import json
 import sqlite3
 import statistics
@@ -32,13 +33,24 @@ def ma(closes: list[float], i: int, k: int) -> float | None:
 
 
 def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--symbols", default="", help="逗号分隔，留空=全市场")
+    ap.add_argument("--out", default="macd_cross")
+    ap.add_argument("--since", default=SINCE)
+    args = ap.parse_args()
+    wanted = [x.strip() for x in args.symbols.split(",") if x.strip()]
+    out_path = OUT.parent / f"{args.out}.json"
+
     conn = sqlite3.connect(DB)
+    names = {sym: nm for sym, nm in conn.execute("select symbol, name from asset")}
     by_symbol: dict[str, list[tuple[str, float, float]]] = defaultdict(list)
-    for sym, dt, close, volume in conn.execute(
+    sql = (
         "select symbol, trade_date, close, volume from market_bar "
-        "where period='1d' and trade_date>=? and close>0 order by symbol, trade_date",
-        (SINCE,),
-    ):
+        "where period='1d' and trade_date>=? and close>0 order by symbol, trade_date"
+    )
+    for sym, dt, close, volume in conn.execute(sql, (args.since,)):
+        if wanted and sym not in wanted:
+            continue
         by_symbol[sym].append((dt, close, volume))
     conn.close()
 
@@ -58,6 +70,7 @@ def main() -> None:
 
     symbols = 0
     crosses: list[dict] = []
+    per_symbol: list[dict] = []
     for sym, arr in by_symbol.items():
         if len(arr) < MIN_BARS:
             continue
@@ -66,6 +79,7 @@ def main() -> None:
         vols = [x[2] for x in arr]
         dif = [a - b for a, b in zip(ema(closes, 12), ema(closes, 26))]
         dea = ema(dif, 9)
+        sym_rows = []
         for i in range(60, len(arr) - 20):
             if not (dif[i] > dea[i] and dif[i - 1] <= dea[i - 1]):
                 continue
@@ -84,6 +98,19 @@ def main() -> None:
                     m20up=bool(
                         ma(closes, i, 20) and ma(closes, i - 5, 20) and ma(closes, i, 20) > ma(closes, i - 5, 20)
                     ),
+                )
+            )
+            sym_rows.append(crosses[-1])
+        if sym_rows:
+            vals = [r["f10"] for r in sym_rows]
+            per_symbol.append(
+                dict(
+                    symbol=sym,
+                    name=names.get(sym, sym),
+                    n=len(sym_rows),
+                    win10=round(100 * sum(1 for v in vals if v > 0) / len(vals), 1),
+                    mean10=round(statistics.mean(vals), 2),
+                    excess10=round(statistics.mean(r["excess10"] for r in sym_rows), 2),
                 )
             )
 
@@ -120,6 +147,9 @@ def main() -> None:
         pack("金叉 + 零轴上方 + 放量", [r for r in crosses if r["above"] and r["vr"] and r["vr"] >= 1.2]),
     ]
 
+    if per_symbol:
+        per_symbol.sort(key=lambda x: -x["n"])
+
     years = sorted({r["date"][:4] for r in crosses})
     base_by_year: dict[str, list[float]] = defaultdict(list)
     for dt, f10, _ in base:
@@ -144,22 +174,24 @@ def main() -> None:
         rule="DIF 上穿 DEA（12/26/9），金叉日收盘入场，持有 10 个交易日",
         since=SINCE,
         until=max(dt for dt, _, _ in base),
+        scope=("指定标的" if wanted else "全市场"),
         symbols=symbols,
         cross_count=len(crosses),
         base_count=len(base),
         groups=groups,
         yearly=yearly,
+        by_symbol=per_symbol,
         notes=[
             "基准 = 同期所有股票的所有交易日，同样持有 10 个交易日",
             "超额 = 个股 10 日收益 − 当日全市场平均 10 日收益",
             "样本：前复权日线，剔除上市不足 300 个交易日的标的",
         ],
     )
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(out["groups"], ensure_ascii=False, indent=1))
-    print("yearly", json.dumps(yearly[:3], ensure_ascii=False))
-    print("written", OUT)
+    print("by_symbol", json.dumps(per_symbol, ensure_ascii=False))
+    print("written", out_path)
 
 
 if __name__ == "__main__":

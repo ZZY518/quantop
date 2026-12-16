@@ -10,7 +10,8 @@
         </p>
       </div>
       <select v-model="name" class="bt-select" @change="load">
-        <option value="macd_cross">MACD 金叉</option>
+        <option value="macd_cross">MACD 金叉 · 全市场（520 只）</option>
+        <option value="macd_cross_demo">MACD 金叉 · 8 只样本票</option>
       </select>
     </header>
 
@@ -45,6 +46,24 @@
       <div ref="chartRef" class="bt-chart"></div>
     </section>
 
+    <section class="bt-panel" v-if="snap && snap.by_symbol && snap.by_symbol.length">
+      <h2>个股明细 · 每只票各自的金叉表现</h2>
+      <table class="bt-table">
+        <thead>
+          <tr><th>标的</th><th>金叉次数</th><th>10 日胜率</th><th>10 日平均</th><th>超额</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in snap.by_symbol" :key="row.symbol">
+            <td>{{ row.name }} <span class="bt-code">{{ row.symbol }}</span></td>
+            <td>{{ row.n }}</td>
+            <td>{{ row.win10.toFixed(1) }}%</td>
+            <td>{{ row.mean10 > 0 ? "+" : "" }}{{ row.mean10.toFixed(2) }}%</td>
+            <td :class="row.excess10 > 0 ? 'up' : 'down'">{{ row.excess10 > 0 ? "+" : "" }}{{ row.excess10.toFixed(2) }}pp</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
     <ul class="bt-notes" v-if="snap">
       <li v-for="n in snap.notes" :key="n">{{ n }}</li>
     </ul>
@@ -56,6 +75,7 @@ import { computed, nextTick, onMounted, ref } from "vue";
 import * as echarts from "echarts";
 
 type Group = { name: string; n: number; win10: number; mean10: number; excess10: number };
+type BySymbol = { symbol: string; name: string; n: number; win10: number; mean10: number; excess10: number };
 type Yearly = { year: string; n: number; cross_win: number; base_win: number; cross_mean: number; base_mean: number };
 type Snap = {
   title: string;
@@ -67,6 +87,8 @@ type Snap = {
   base_count: number;
   groups: Group[];
   yearly: Yearly[];
+  by_symbol?: BySymbol[];
+  scope?: string;
   notes: string[];
 };
 
@@ -154,6 +176,13 @@ onMounted(load);
 .bt-bar i.base { background: #b9c6d8; }
 .bt-note { margin: 12px 0 0; color: #98a2b3; font-size: 12px; }
 .bt-chart { width: 100%; height: 240px; }
+.bt-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.bt-table th { text-align: right; color: #667085; font-weight: 600; padding: 6px 8px; border-bottom: 1px solid #eef2f6; }
+.bt-table th:first-child, .bt-table td:first-child { text-align: left; }
+.bt-table td { text-align: right; padding: 7px 8px; border-bottom: 1px solid #f4f6f9; font-variant-numeric: tabular-nums; }
+.bt-table td.up { color: #e0403f; }
+.bt-table td.down { color: #0f9960; }
+.bt-code { color: #98a2b3; font-size: 11px; margin-left: 4px; }
 .bt-notes { margin: 0; padding-left: 18px; color: #98a2b3; font-size: 12px; }
 .bt-error { color: #d92d20; }
 @media (max-width: 720px) {
