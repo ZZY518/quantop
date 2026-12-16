@@ -105,6 +105,20 @@ def register_sector_fund_jobs(scheduler: BackgroundScheduler) -> None:
             max_instances=1,
             misfire_grace_time=900,
         )
+    for job_id, hour, minute, session in (
+        ("sector_fund_card_am", 11, 36, "am"),
+        ("sector_fund_card_pm", 15, 8, "pm"),
+    ):
+        scheduler.add_job(
+            _render_sector_fund_cards,
+            CronTrigger(day_of_week="mon-fri", hour=hour, minute=minute, timezone="Asia/Shanghai"),
+            args=[session],
+            id=job_id,
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=900,
+        )
     scheduler.add_job(
         _purge_sector_fund,
         CronTrigger(day_of_week="mon-fri", hour=15, minute=40, timezone="Asia/Shanghai"),
@@ -156,6 +170,27 @@ def _collect_sector_fund_forced(attempts: int = 3, wait_seconds: int = 45) -> No
             logger.exception("sector fund collect crashed (try %s/%s)", index, attempts)
         if index < attempts:
             _time.sleep(wait_seconds)
+
+
+def _render_sector_fund_cards(session: str) -> None:
+    """11:36 / 15:08 生成「主力资金流向」竖版图文卡 + 文案，并推给自己（openclaw message send）。"""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    logger = logging.getLogger(__name__)
+    script = Path(__file__).resolve().parents[3] / "scripts" / "sector_fund_card.py"
+    cmd = [sys.executable, str(script), "--session", session]
+    if os.getenv("QUANTOP_CARD_PUSH", "true").strip().lower() in {"1", "true", "yes", "on"}:
+        cmd.append("--push")
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        if result.returncode != 0:
+            logger.error("sector fund card failed: %s", (result.stderr or "")[-800:])
+        else:
+            logger.info("sector fund card ok: %s", (result.stdout or "").strip().splitlines()[:1])
+    except Exception:
+        logger.exception("sector fund card job failed")
 
 
 def _render_sector_fund_videos(session: str) -> None:
