@@ -12,6 +12,7 @@ import VideoLibraryView from "@/views/VideoLibraryView.vue";
 import LessonVideoView from "@/views/LessonVideoView.vue";
 import LessonRenderView from "@/views/LessonRenderView.vue";
 import LessonCartoonRenderView from "@/views/LessonCartoonRenderView.vue";
+import BacktestView from "@/views/BacktestView.vue";
 import VideoMakerView from "@/views/VideoMakerView.vue";
 import RankMakerView from "@/views/RankMakerView.vue";
 import RankVideoView from "@/views/RankVideoView.vue";
@@ -43,6 +44,7 @@ const router = createRouter({
     { path: "/sector-funds", component: SectorFundsView },
     { path: "/sync", component: SyncView },
     { path: "/scheduler", component: SchedulerView },
+    { path: "/backtest", component: BacktestView },
     {
       path: "/video",
       component: StudioView,

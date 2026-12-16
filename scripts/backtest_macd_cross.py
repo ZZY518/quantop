@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""全市场 MACD 金叉回测快照：给回测报告页 / 视频素材用。
+
+输出 data/backtest/macd_cross.json
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import statistics
+from collections import defaultdict
+from pathlib import Path
+
+DB = Path(__file__).resolve().parents[1] / "data" / "quantop.db"
+OUT = Path(__file__).resolve().parents[1] / "data" / "backtest" / "macd_cross.json"
+SINCE = "2014-01-01"
+MIN_BARS = 300
+
+
+def ema(values: list[float], k: int) -> list[float]:
+    a = 2 / (k + 1)
+    out = [values[0]]
+    for x in values[1:]:
+        out.append(out[-1] + a * (x - out[-1]))
+    return out
+
+
+def ma(closes: list[float], i: int, k: int) -> float | None:
+    if i + 1 < k:
+        return None
+    return sum(closes[i - k + 1 : i + 1]) / k
+
+
+def main() -> None:
+    conn = sqlite3.connect(DB)
+    by_symbol: dict[str, list[tuple[str, float, float]]] = defaultdict(list)
+    for sym, dt, close, volume in conn.execute(
+        "select symbol, trade_date, close, volume from market_bar "
+        "where period='1d' and trade_date>=? and close>0 order by symbol, trade_date",
+        (SINCE,),
+    ):
+        by_symbol[sym].append((dt, close, volume))
+    conn.close()
+
+    base: list[tuple[str, float, str]] = []  # (date, f10, sym)
+    for sym, arr in by_symbol.items():
+        if len(arr) < MIN_BARS:
+            continue
+        closes = [x[1] for x in arr]
+        for i in range(60, len(arr) - 20):
+            if closes[i] > 0 and closes[i + 10] > 0:
+                base.append((arr[i][0], (closes[i + 10] / closes[i] - 1) * 100, sym))
+
+    day_mean: dict[str, list[float]] = defaultdict(list)
+    for dt, f10, _ in base:
+        day_mean[dt].append(f10)
+    daily_avg = {k: statistics.mean(v) for k, v in day_mean.items()}
+
+    symbols = 0
+    crosses: list[dict] = []
+    for sym, arr in by_symbol.items():
+        if len(arr) < MIN_BARS:
+            continue
+        symbols += 1
+        closes = [x[1] for x in arr]
+        vols = [x[2] for x in arr]
+        dif = [a - b for a, b in zip(ema(closes, 12), ema(closes, 26))]
+        dea = ema(dif, 9)
+        for i in range(60, len(arr) - 20):
+            if not (dif[i] > dea[i] and dif[i - 1] <= dea[i - 1]):
+                continue
+            if closes[i] <= 0 or closes[i + 10] <= 0:
+                continue
+            dt = arr[i][0]
+            avg = sum(vols[i - 5 : i]) / 5 if i >= 6 else 0
+            crosses.append(
+                dict(
+                    date=dt,
+                    f10=(closes[i + 10] / closes[i] - 1) * 100,
+                    excess10=(closes[i + 10] / closes[i] - 1) * 100 - daily_avg.get(dt, 0.0),
+                    above=bool(dif[i] > 0 and dea[i] > 0),
+                    vr=(vols[i] / avg) if avg > 0 else None,
+                    above60=bool(ma(closes, i, 60) and closes[i] > ma(closes, i, 60)),
+                    m20up=bool(
+                        ma(closes, i, 20) and ma(closes, i - 5, 20) and ma(closes, i, 20) > ma(closes, i - 5, 20)
+                    ),
+                )
+            )
+
+    def win(vals: list[float]) -> float:
+        return round(100 * sum(1 for v in vals if v > 0) / len(vals), 1) if vals else 0.0
+
+    def pack(name: str, rows: list[dict], base_rows: list[tuple[str, float, str]] | None = None) -> dict:
+        vals = [r["f10"] for r in rows]
+        ex = [r["excess10"] for r in rows]
+        out = dict(
+            name=name,
+            n=len(rows),
+            win10=win(vals),
+            mean10=round(statistics.mean(vals), 2) if vals else 0,
+            excess10=round(statistics.mean(ex), 2) if ex else 0,
+        )
+        if base_rows is not None:
+            bvals = [b[1] for b in base_rows]
+            out.update(
+                n=len(bvals),
+                win10=win(bvals),
+                mean10=round(statistics.mean(bvals), 2),
+                excess10=0.0,
+            )
+        return out
+
+    groups = [
+        pack("基准：随机一天", [], base),
+        pack("MACD 金叉 · 全部", crosses),
+        pack("金叉 + 零轴上方", [r for r in crosses if r["above"]]),
+        pack("金叉 + 量比 ≥ 1.2", [r for r in crosses if r["vr"] and r["vr"] >= 1.2]),
+        pack("金叉 + 站上 60 日线", [r for r in crosses if r["above60"]]),
+        pack("金叉 + MA20 上行", [r for r in crosses if r["m20up"]]),
+        pack("金叉 + 零轴上方 + 放量", [r for r in crosses if r["above"] and r["vr"] and r["vr"] >= 1.2]),
+    ]
+
+    years = sorted({r["date"][:4] for r in crosses})
+    base_by_year: dict[str, list[float]] = defaultdict(list)
+    for dt, f10, _ in base:
+        base_by_year[dt[:4]].append(f10)
+    yearly = []
+    for y in years:
+        vals = [r["f10"] for r in crosses if r["date"][:4] == y]
+        bvals = base_by_year.get(y, [])
+        yearly.append(
+            dict(
+                year=y,
+                n=len(vals),
+                cross_win=win(vals),
+                base_win=win(bvals),
+                cross_mean=round(statistics.mean(vals), 2) if vals else 0,
+                base_mean=round(statistics.mean(bvals), 2) if bvals else 0,
+            )
+        )
+
+    out = dict(
+        title="MACD 金叉 全市场回测",
+        rule="DIF 上穿 DEA（12/26/9），金叉日收盘入场，持有 10 个交易日",
+        since=SINCE,
+        until=max(dt for dt, _, _ in base),
+        symbols=symbols,
+        cross_count=len(crosses),
+        base_count=len(base),
+        groups=groups,
+        yearly=yearly,
+        notes=[
+            "基准 = 同期所有股票的所有交易日，同样持有 10 个交易日",
+            "超额 = 个股 10 日收益 − 当日全市场平均 10 日收益",
+            "样本：前复权日线，剔除上市不足 300 个交易日的标的",
+        ],
+    )
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(out["groups"], ensure_ascii=False, indent=1))
+    print("yearly", json.dumps(yearly[:3], ensure_ascii=False))
+    print("written", OUT)
+
+
+if __name__ == "__main__":
+    main()

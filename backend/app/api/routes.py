@@ -1179,6 +1179,20 @@ def get_lesson_script(job_id: int, db: Session = Depends(get_db)):
     }
 
 
+BACKTEST_ROOT = Path(__file__).resolve().parents[3] / "data" / "backtest"
+
+
+@router.get("/backtest/snapshots/{name}")
+def get_backtest_snapshot(name: str):
+    """回测快照（scripts/backtest_*.py 生成）。"""
+    if not re.fullmatch(r"[a-z0-9_]{1,48}", name):
+        raise HTTPException(status_code=400, detail="bad snapshot name")
+    path = BACKTEST_ROOT / f"{name}.json"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="snapshot not found")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 IMAGE_ROOT = Path(__file__).resolve().parents[3] / "data" / "images"
 IMAGE_SUFFIX = {"png": "png", "jpeg": "jpg", "jpg": "jpg", "webp": "webp"}
 
