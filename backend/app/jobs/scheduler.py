@@ -119,6 +119,20 @@ def register_sector_fund_jobs(scheduler: BackgroundScheduler) -> None:
             max_instances=1,
             misfire_grace_time=900,
         )
+    for job_id, hour, minute, session in (
+        ("sector_fund_push_am", 11, 41, "am"),
+        ("sector_fund_push_pm", 15, 13, "pm"),
+    ):
+        scheduler.add_job(
+            _push_sector_fund_video,
+            CronTrigger(day_of_week="mon-fri", hour=hour, minute=minute, timezone="Asia/Shanghai"),
+            args=[session],
+            id=job_id,
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=900,
+        )
     scheduler.add_job(
         _purge_sector_fund,
         CronTrigger(day_of_week="mon-fri", hour=15, minute=40, timezone="Asia/Shanghai"),
@@ -170,6 +184,30 @@ def _collect_sector_fund_forced(attempts: int = 3, wait_seconds: int = 45) -> No
             logger.exception("sector fund collect crashed (try %s/%s)", index, attempts)
         if index < attempts:
             _time.sleep(wait_seconds)
+
+
+def _push_sector_fund_video(session: str) -> None:
+    """11:41 / 15:13 把成片 + 封面图 + 文案一起推到微信。"""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    logger = logging.getLogger(__name__)
+    if os.getenv("QUANTOP_SECTOR_FUND_PUSH", "true").strip().lower() in {"0", "false", "no", "off"}:
+        return
+    theme = os.getenv("QUANTOP_SECTOR_FUND_PUSH_THEME", "dark").strip() or "dark"
+    script = Path(__file__).resolve().parents[3] / "scripts" / "push_sector_fund_video.py"
+    try:
+        result = subprocess.run(
+            [sys.executable, str(script), "--session", session, "--theme", theme],
+            capture_output=True, text=True, timeout=600,
+        )
+        if result.returncode != 0:
+            logger.error("sector fund push failed: %s", (result.stderr or "")[-800:])
+        else:
+            logger.info("sector fund push ok: %s", (result.stdout or "").strip().splitlines()[:2])
+    except Exception:
+        logger.exception("sector fund push job failed")
 
 
 def _render_sector_fund_cards(session: str) -> None:
