@@ -109,7 +109,7 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
     buy_date = str(payload.get("buy_date") or "").strip()
     video_seconds = max(5, min(180, int(payload.get("video_seconds") or 30)))
     quality = str(payload.get("quality") or "1080")
-    theme = str(payload.get("theme") or "dark")
+    theme = str(payload.get("theme") or ("light" if kind == "sectorfund" else "dark"))
     initial_capital = int(payload.get("initial_capital") or 1000000)
     price_mode = str(payload.get("price_mode") or "close")
 

@@ -87,8 +87,7 @@
           <p class="muted">主力净额 = 超大单 + 大单（腾讯口径，截止 {{ intraday.minute || "-" }}）</p>
         </div>
         <div class="sector-fund-actions">
-          <button :disabled="videoBusy" @click="makeVideo('dark')">{{ videoBusy ? "生成中" : "深色视频" }}</button>
-          <button class="secondary" :disabled="videoBusy" @click="makeVideo('light')">浅色视频</button>
+          <button :disabled="videoBusy" @click="makeVideo('light')">{{ videoBusy ? "生成中" : "生成资金视频" }}</button>
         </div>
       </div>
       <p v-if="videoMessage" class="muted">{{ videoMessage }}</p>

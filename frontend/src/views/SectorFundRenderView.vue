@@ -77,7 +77,7 @@ const canvasEl = ref<HTMLCanvasElement | null>(null);
 const renderMode = ref(false);
 const hint = ref("板块资金流视频渲染页（1080×1920）。");
 
-let themeKey: keyof typeof THEMES = "dark";
+let themeKey: keyof typeof THEMES = "light";
 let seconds = 30;
 let top = 10;
 let session = "pm";
@@ -129,7 +129,7 @@ function formatSignedYi(value: number): string {
 function parseQuery(): void {
   const params = new URLSearchParams(window.location.search);
   renderMode.value = params.get("render") === "1";
-  themeKey = params.get("theme") === "light" ? "light" : "dark";
+  themeKey = params.get("theme") === "dark" ? "dark" : "light";
   session = params.get("session") === "am" ? "am" : "pm";
   seconds = clamp(Number(params.get("video_seconds") || (session === "am" ? 10 : 20)), 8, 120);
   top = clamp(Number(params.get("top") || 10), 1, 15);

@@ -62,7 +62,7 @@ def send(media: Path, text: str) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--session", choices=["am", "pm"], default="pm")
-    ap.add_argument("--theme", default="dark")
+    ap.add_argument("--theme", default="light")
     ap.add_argument("--date", default=None)
     ap.add_argument("--video", default=None)
     ap.add_argument("--top", type=int, default=5)
