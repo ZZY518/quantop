@@ -2,6 +2,8 @@ from datetime import date, datetime, timezone
 import base64
 import io
 import re
+import subprocess
+import sys
 import json
 import zipfile
 from uuid import uuid4
@@ -1180,6 +1182,60 @@ def get_lesson_script(job_id: int, db: Session = Depends(get_db)):
 
 
 BACKTEST_ROOT = Path(__file__).resolve().parents[3] / "data" / "backtest"
+
+
+@router.post("/backtest/run")
+def run_backtest(payload: dict, db: Session = Depends(get_db)):
+    """按指定股票跑一次 MACD 金叉回测，结果落成一个快照。"""
+    raw = payload.get("symbols")
+    if isinstance(raw, str):
+        tokens = [part for part in re.split(r"[,，;；\s]+", raw) if part.strip()]
+    elif isinstance(raw, list):
+        tokens = [str(part).strip() for part in raw if str(part).strip()]
+    else:
+        tokens = []
+    if not tokens:
+        raise HTTPException(status_code=400, detail="至少输入一个股票代码或名称")
+    if len(tokens) > 30:
+        raise HTTPException(status_code=400, detail="一次最多 30 只票")
+
+    from app.services.concept_tag_service import resolve_symbol_by_name
+    from app.services.new_high_service import _symbol_from_token
+
+    resolved: list[str] = []
+    unmatched: list[str] = []
+    for token in tokens:
+        # 本地名称表对不上时（比如带 XD 前缀）再问一次腾讯 smartbox
+        symbol = _symbol_from_token(db, token) or resolve_symbol_by_name(token)
+        if symbol is None:
+            unmatched.append(token)
+        elif symbol not in resolved:
+            resolved.append(symbol)
+    if not resolved:
+        raise HTTPException(status_code=400, detail=f"没识别出这些代码：{'、'.join(unmatched)}")
+
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    name = f"run_{stamp}"
+    script = BACKTEST_ROOT.parents[1] / "scripts" / "backtest_macd_cross.py"
+    try:
+        result = subprocess.run(
+            [sys.executable, str(script), "--symbols", ",".join(resolved), "--out", name],
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(status_code=504, detail="回测超时，减少股票数量再试") from exc
+    if result.returncode != 0:
+        raise HTTPException(status_code=500, detail=f"回测脚本失败：{result.stderr[-300:]}")
+
+    path = BACKTEST_ROOT / f"{name}.json"
+    if not path.is_file():
+        raise HTTPException(status_code=500, detail="回测没有产出结果")
+    snapshot = json.loads(path.read_text(encoding="utf-8"))
+    if not snapshot.get("symbols"):
+        raise HTTPException(status_code=400, detail=f"这些票日线不足 300 根，无法回测：{'、'.join(resolved)}")
+    return {"name": name, "snapshot": snapshot, "resolved": resolved, "unmatched": unmatched}
 
 
 @router.get("/backtest/snapshots/{name}")

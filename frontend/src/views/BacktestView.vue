@@ -8,10 +8,23 @@
           测了 {{ snap.symbols }} 只票 · 共出现 {{ fmt(snap.cross_count) }} 次金叉 · 区间 {{ snap.since }} ~ {{ snap.until }}
         </p>
       </div>
-      <select v-model="name" class="bt-select" @change="load">
-        <option value="macd_cross_demo">8 只大票（看得清）</option>
-        <option value="macd_cross">520 只票（全市场）</option>
-      </select>
+      <div class="bt-tools">
+        <select v-model="name" class="bt-select" @change="load">
+          <option value="macd_cross_demo">8 只大票（看得清）</option>
+          <option value="macd_cross">520 只票（全市场）</option>
+          <option v-if="customName" :value="customName">{{ customLabel }}</option>
+        </select>
+        <div class="bt-custom">
+          <input
+            v-model.trim="customInput"
+            class="bt-input"
+            placeholder="输入代码或名称：600519.SH、贵州茅台"
+            @keydown.enter="runCustom"
+          />
+          <button :disabled="running" @click="runCustom">{{ running ? "回测中…" : "回测我的票" }}</button>
+        </div>
+        <p class="bt-hint" v-if="customNote">{{ customNote }}</p>
+      </div>
     </header>
 
     <p class="bt-error" v-if="error">{{ error }}</p>
@@ -146,6 +159,11 @@ type Snap = {
 };
 
 const name = ref("macd_cross_demo");
+const customInput = ref("");
+const customName = ref("");
+const customLabel = ref("");
+const customNote = ref("");
+const running = ref(false);
 const snap = ref<Snap | null>(null);
 const error = ref("");
 const chartRef = ref<HTMLDivElement | null>(null);
@@ -154,7 +172,11 @@ let chart: echarts.ECharts | null = null;
 const fmt = (n: number): string => n.toLocaleString("zh-CN");
 const signed = (v: number, digits: number): string => `${v > 0 ? "+" : ""}${v.toFixed(digits)}`;
 
-const title = computed(() => (snap.value?.by_symbol?.length ? "MACD 金叉有用吗？拿 8 只大票算一遍" : "MACD 金叉有用吗？拿 520 只票算一遍"));
+const title = computed(() => {
+  const s = snap.value;
+  if (!s) return "MACD 金叉有用吗？";
+  return `MACD 金叉有用吗？拿 ${s.symbols} 只票算一遍`;
+});
 
 const plainRule = (rule: string): string => "做法：金叉当天收盘买进去，放 10 个交易日，看赚不赚钱";
 
@@ -254,12 +276,48 @@ async function load(): Promise<void> {
   }
 }
 
+async function runCustom(): Promise<void> {
+  const input = customInput.value.trim();
+  if (!input) {
+    error.value = "先输入代码或名称，如 600519.SH、贵州茅台";
+    return;
+  }
+  running.value = true;
+  error.value = "";
+  customNote.value = "";
+  try {
+    const resp = await fetch("/api/backtest/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ symbols: input }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data?.detail || `回测失败（${resp.status}）`);
+    snap.value = data.snapshot as Snap;
+    name.value = data.name;
+    customName.value = data.name;
+    customLabel.value = `自定义：${data.resolved.join("、")}`;
+    customNote.value = data.unmatched?.length ? `没找到：${data.unmatched.join("、")}` : "";
+    await nextTick();
+    drawChart();
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : "回测失败";
+  } finally {
+    running.value = false;
+  }
+}
+
 onMounted(load);
 </script>
 
 <style scoped>
 .bt { display: flex; flex-direction: column; gap: 16px; }
-.bt-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.bt-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.bt-tools { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.bt-custom { display: flex; gap: 8px; }
+.bt-input { width: 240px; height: 34px; border: 1px solid #e4e9ef; border-radius: 8px; padding: 0 10px; font-size: 13px; }
+.bt-custom button { height: 34px; border: none; border-radius: 8px; padding: 0 14px; background: #3b7bff; color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+.bt-custom button:disabled { opacity: 0.6; cursor: default; }
 .bt-head h1 { font-size: 21px; margin: 0 0 6px; }
 .bt-rule { margin: 0; color: #475467; font-size: 13px; }
 .bt-meta { margin: 4px 0 0; color: #98a2b3; font-size: 12px; }

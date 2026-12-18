@@ -42,3 +42,6 @@ data/music/*.flac
 data/images/*.png
 data/images/*.jpg
 data/images/*.webp
+
+# 回测临时结果（用户自选股票生成）
+data/backtest/run_*.json
