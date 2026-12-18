@@ -55,6 +55,7 @@ def main() -> None:
     conn.close()
 
     base: list[tuple[str, float, str]] = []  # (date, f10, sym)
+    base_prior5: list[float] = []
     for sym, arr in by_symbol.items():
         if len(arr) < MIN_BARS:
             continue
@@ -62,6 +63,8 @@ def main() -> None:
         for i in range(60, len(arr) - 20):
             if closes[i] > 0 and closes[i + 10] > 0:
                 base.append((arr[i][0], (closes[i + 10] / closes[i] - 1) * 100, sym))
+                if i >= 5:
+                    base_prior5.append((closes[i] / closes[i - 5] - 1) * 100)
 
     day_mean: dict[str, list[float]] = defaultdict(list)
     for dt, f10, _ in base:
@@ -87,10 +90,12 @@ def main() -> None:
                 continue
             dt = arr[i][0]
             avg = sum(vols[i - 5 : i]) / 5 if i >= 6 else 0
+            prior5 = (closes[i] / closes[i - 5] - 1) * 100 if i >= 5 else None
             crosses.append(
                 dict(
                     date=dt,
                     f10=(closes[i + 10] / closes[i] - 1) * 100,
+                    prior5=prior5,
                     excess10=(closes[i + 10] / closes[i] - 1) * 100 - daily_avg.get(dt, 0.0),
                     above=bool(dif[i] > 0 and dea[i] > 0),
                     vr=(vols[i] / avg) if avg > 0 else None,
@@ -169,6 +174,42 @@ def main() -> None:
             )
         )
 
+    prior5_vals = [r["prior5"] for r in crosses if r.get("prior5") is not None]
+
+    def pctile(vals: list[float], q: float) -> float:
+        if not vals:
+            return 0.0
+        ordered = sorted(vals)
+        return round(ordered[min(int(len(ordered) * q), len(ordered) - 1)], 2)
+
+    buckets = [(-999, -5, "跌超 5%"), (-5, 0, "-5% ~ 0%"), (0, 5, "0% ~ 5%"), (5, 10, "5% ~ 10%"), (10, 999, "涨超 10%")]
+    prior5_buckets = []
+    for lo, hi, label in buckets:
+        rows_in = [r for r in crosses if r.get("prior5") is not None and lo <= r["prior5"] < hi]
+        if not rows_in:
+            continue
+        prior5_buckets.append(
+            dict(
+                label=label,
+                n=len(rows_in),
+                share=round(100 * len(rows_in) / max(1, len(prior5_vals)), 1),
+                win10=win([r["f10"] for r in rows_in]),
+                mean10=round(statistics.mean(r["f10"] for r in rows_in), 2),
+            )
+        )
+
+    prior5_summary = dict(
+        n=len(prior5_vals),
+        mean=round(statistics.mean(prior5_vals), 2) if prior5_vals else 0,
+        median=round(statistics.median(prior5_vals), 2) if prior5_vals else 0,
+        positive=round(100 * sum(1 for v in prior5_vals if v > 0) / len(prior5_vals), 1) if prior5_vals else 0,
+        p25=pctile(prior5_vals, 0.25),
+        p75=pctile(prior5_vals, 0.75),
+        base_mean=round(statistics.mean(base_prior5), 2) if base_prior5 else 0,
+        base_positive=round(100 * sum(1 for v in base_prior5 if v > 0) / len(base_prior5), 1) if base_prior5 else 0,
+        buckets=prior5_buckets,
+    )
+
     out = dict(
         title="MACD 金叉 全市场回测",
         rule="DIF 上穿 DEA（12/26/9），金叉日收盘入场，持有 10 个交易日",
@@ -181,6 +222,7 @@ def main() -> None:
         groups=groups,
         yearly=yearly,
         by_symbol=per_symbol,
+        prior5=prior5_summary,
         notes=[
             "基准 = 同期所有股票的所有交易日，同样持有 10 个交易日",
             "超额 = 个股 10 日收益 − 当日全市场平均 10 日收益",

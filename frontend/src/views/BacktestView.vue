@@ -62,6 +62,43 @@
       </div>
     </section>
 
+    <!-- 金叉前 5 日涨幅 -->
+    <section class="bt-panel" v-if="snap && snap.prior5">
+      <h2>金叉之前，股票已经涨了多少？</h2>
+      <p class="bt-hint">
+        金叉日前 5 个交易日：平均 <b>{{ signed(snap.prior5.mean, 2) }}%</b>、
+        中位 {{ signed(snap.prior5.median, 2) }}%，有 <b>{{ snap.prior5.positive.toFixed(1) }}%</b> 的金叉之前 5 天是涨的
+        （随便挑一天，这个比例是 {{ snap.prior5.base_positive.toFixed(1) }}%）。
+      </p>
+      <div class="bt-prior">
+        <div class="bt-prior-row">
+          <span>四分位</span>
+          <span>25% 分位 {{ signed(snap.prior5.p25, 2) }}% · 75% 分位 {{ signed(snap.prior5.p75, 2) }}%</span>
+        </div>
+        <div class="bt-prior-row">
+          <span>基准（全部交易日）</span>
+          <span>平均 {{ signed(snap.prior5.base_mean, 2) }}%</span>
+        </div>
+      </div>
+      <table class="bt-table">
+        <thead>
+          <tr><th>金叉前 5 日涨幅</th><th>出现次数</th><th>占比</th><th>金叉后 10 日胜率</th><th>平均</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in snap.prior5.buckets" :key="row.label">
+            <td>{{ row.label }}</td>
+            <td>{{ fmt(row.n) }}</td>
+            <td>{{ row.share.toFixed(1) }}%</td>
+            <td :class="row.win10 >= 50 ? 'up' : 'down'">{{ row.win10.toFixed(1) }}%</td>
+            <td :class="row.mean10 >= 0 ? 'up' : 'down'">{{ signed(row.mean10, 2) }}%</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="bt-note">
+        十次金叉里八九次，前面已经涨了几天。所以金叉更像是「涨了一段之后的确认标记」，不是抄底信号。
+      </p>
+    </section>
+
     <!-- 加条件有用吗 -->
     <section class="bt-panel" v-if="snap">
       <h2>那么，加上那些“条件”有用吗？</h2>
@@ -144,6 +181,18 @@ import * as echarts from "echarts";
 type Group = { name: string; n: number; win10: number; mean10: number; excess10: number };
 type Yearly = { year: string; n: number; cross_win: number; base_win: number; cross_mean: number; base_mean: number };
 type BySymbol = { symbol: string; name: string; n: number; win10: number; mean10: number; excess10: number };
+type Prior5Bucket = { label: string; n: number; share: number; win10: number; mean10: number };
+type Prior5 = {
+  n: number;
+  mean: number;
+  median: number;
+  positive: number;
+  p25: number;
+  p75: number;
+  base_mean: number;
+  base_positive: number;
+  buckets: Prior5Bucket[];
+};
 type Snap = {
   title: string;
   rule: string;
@@ -155,6 +204,7 @@ type Snap = {
   groups: Group[];
   yearly: Yearly[];
   by_symbol?: BySymbol[];
+  prior5?: Prior5;
   notes: string[];
 };
 
@@ -330,6 +380,10 @@ onMounted(load);
 .bt-verdict-tag { display: inline-block; font-size: 12px; font-weight: 700; color: #667085; background: #fff; border: 1px solid #e4e9ef; border-radius: 999px; padding: 2px 10px; }
 .bt-verdict h2 { margin: 10px 0 6px; font-size: 22px; line-height: 1.35; }
 .bt-verdict p { margin: 0; color: #475467; font-size: 14px; line-height: 1.6; }
+
+.bt-prior { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 12px; }
+.bt-prior-row { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: #475467; }
+.bt-prior-row span:first-child { color: #98a2b3; }
 
 .bt-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .bt-card { background: #fff; border: 1px solid #e4e9ef; border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }

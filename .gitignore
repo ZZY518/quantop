@@ -45,3 +45,6 @@ data/images/*.webp
 
 # 回测临时结果（用户自选股票生成）
 data/backtest/run_*.json
+
+# 数据库备份（本地文件，不入库）
+data/*.db.bak*
