@@ -37,15 +37,14 @@ def main() -> int:
     days = sorted(manifest["days"], key=lambda d: d["date"])
 
     # 先校验所有源图片，避免删到一半才发现缺文件
-    paths: list[tuple[str, str]] = []
     for day in days:
+        day_root = Path(day.get("image_root") or source_root)
         for item in day["items"]:
             for image in item["images"]:
                 name = image["filename"]
-                source = source_root / day["date"] / "images" / name
+                source = day_root / day["date"] / "images" / name
                 if not source.is_file():
                     raise FileNotFoundError(f"source screenshot missing: {source}")
-                paths.append((name, str(source)))
 
     db = SessionLocal()
     try:
@@ -61,6 +60,7 @@ def main() -> int:
         image_total = 0
         item_total = 0
         for day_data in days:
+            day_root = Path(day_data.get("image_root") or source_root)
             day = DailyReviewDay(
                 review_date=date.fromisoformat(day_data["date"]),
                 weekday=day_data["weekday"],
@@ -87,7 +87,7 @@ def main() -> int:
                 item_total += 1
                 for image_data in item_data["images"]:
                     filename = image_data["filename"]
-                    source = source_root / day_data["date"] / "images" / filename
+                    source = day_root / day_data["date"] / "images" / filename
                     target = REVIEW_IMAGE_ROOT / day_data["date"] / filename
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(source, target)
