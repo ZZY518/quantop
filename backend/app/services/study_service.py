@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import html
 import logging
 import re
 from datetime import date, datetime
@@ -26,6 +25,7 @@ MAX_PAGE_BYTES = 6 * 1024 * 1024
 MAX_IMAGE_BYTES = 30 * 1024 * 1024
 REQUEST_TIMEOUT = (5, 30)
 USER_AGENT = "quantop-study-sync/1.0"
+TRANSCRIPT_FORMAT = "transcript-v1"
 
 ALLOWED_TAGS = {
     "a",
@@ -182,17 +182,6 @@ def _section_html(card: Tag, needle: str) -> str:
     return ""
 
 
-def _raw_content_html(card: Tag) -> str:
-    clone_soup = BeautifulSoup(str(card), "html.parser")
-    clone = clone_soup.find()
-    if clone is None:
-        return ""
-    # 详情页外层已有标题，卡片内重复的那个 h1 不再重复展示。
-    for duplicate in clone.find_all("h1"):
-        duplicate.decompose()
-    return clone.decode_contents().strip()
-
-
 def _extract_date(page_text: str, images: list[dict[str, str]]) -> date:
     pattern = re.compile(r"(20\d{2})[-_.](\d{1,2})[-_.](\d{1,2})")
     for image in images:
@@ -244,15 +233,17 @@ def _parse_note(page_html: str, url: str, source_site: str) -> dict:
         images.append({"remote_url": absolute, "raw_src": raw_src, "alt": alt[:300]})
 
     note_date = _extract_date(_text(wrap), images)
-    summary_raw = _section_html(card, "要点提炼")
-    content_raw = _raw_content_html(card)
+    # 只要原文转录，不抓取「要点提炼」「我的补充」这类二次总结。
+    transcript_raw = _section_html(card, "原文转录")
+    if not transcript_raw:
+        raise StudySyncError(f"《{title}》没有找到「原文转录」，未导入")
     semantic = "\n".join(
         [
+            TRANSCRIPT_FORMAT,
             title,
             category,
             note_date.isoformat(),
-            content_raw,
-            summary_raw,
+            transcript_raw,
             "|".join(item["remote_url"] for item in images),
         ]
     )
@@ -262,8 +253,7 @@ def _parse_note(page_html: str, url: str, source_site: str) -> dict:
         "category": category[:128] or None,
         "note_date": note_date,
         "source_site": source_site[:128],
-        "summary_raw": summary_raw,
-        "content_raw": content_raw,
+        "transcript_raw": transcript_raw,
         "images": images,
         "content_hash": content_hash,
     }
@@ -440,20 +430,14 @@ def _import_note(db: Session, url: str, source_site: str) -> tuple[str, int]:
     db.flush()
 
     image_map, downloaded = _store_images(db, note, parsed["images"])
-    content_html = _clean_html(parsed["content_raw"], image_map, base_url=url)
-    summary_html = _clean_html(parsed["summary_raw"], image_map, base_url=url)
-    content_text = _plain_text(content_html)
-    summary_text = _plain_text(summary_html)
-    if not summary_html:
-        fallback = (summary_text or content_text)[:240].strip()
-        summary_text = fallback
-        summary_html = f"<p>{html.escape(fallback)}</p>" if fallback else ""
-    note.content_html = content_html
-    note.summary_html = summary_html
-    note.summary_text = summary_text
-    note.content_text = content_text
+    transcript_html = _clean_html(parsed["transcript_raw"], image_map, base_url=url)
+    if not transcript_html.strip():
+        raise StudySyncError("原文转录为空，未导入")
+    transcript_text = _plain_text(transcript_html)
+    note.transcript_html = transcript_html
+    note.transcript_text = transcript_text
     note.screenshot_count = len(parsed["images"])
-    note.word_count = len(re.sub(r"\s+", "", content_text))
+    note.word_count = len(re.sub(r"\s+", "", transcript_text))
     db.commit()
     return ("added" if is_new else "updated"), downloaded
 
@@ -524,9 +508,8 @@ def _serialize_note(note: StudyNote, images: list[StudyNoteImage], api_prefix: s
         "category": note.category,
         "source_url": note.source_url,
         "source_site": note.source_site,
-        "summary_html": note.summary_html or "",
-        "summary_text": note.summary_text or "",
-        "content_html": note.content_html or "",
+        "transcript_html": note.transcript_html or "",
+        "transcript_text": note.transcript_text or "",
         "screenshot_count": note.screenshot_count,
         "word_count": note.word_count,
         "images": [_serialize_image(image, api_prefix) for image in images],
@@ -589,6 +572,4 @@ def get_study_note(db: Session, note_id: int) -> dict | None:
         .where(StudyNoteImage.note_id == note.id)
         .order_by(StudyNoteImage.position)
     ).all()
-    payload = _serialize_note(note, images, get_settings().api_prefix.rstrip("/"))
-    payload["content_text"] = note.content_text or ""
-    return payload
+    return _serialize_note(note, images, get_settings().api_prefix.rstrip("/"))

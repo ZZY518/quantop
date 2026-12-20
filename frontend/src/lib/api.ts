@@ -417,15 +417,13 @@ export type StudyNote = {
   category: string | null;
   source_url: string;
   source_site: string | null;
-  summary_html: string;
-  summary_text: string;
-  content_html: string;
+  transcript_html: string;
+  transcript_text: string;
   screenshot_count: number;
   word_count: number;
   images: StudyImage[];
   last_synced_at: string | null;
   updated_at: string | null;
-  content_text?: string;
 };
 
 export type StudyDay = {

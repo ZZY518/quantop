@@ -4,12 +4,12 @@
       <div class="study-hero-copy">
         <span class="study-kicker">📚 学习资料 · 每日复盘</span>
         <h1>学习复盘</h1>
-        <p>把截图转文字的学习资料按日期归档，一天一份复盘总结，随时回看原文和原图。</p>
+        <p>把截图转文字的学习资料按日期归档，只放原文转录，随时回看原话和原图。</p>
         <p class="study-source">
           来源：<a :href="overview?.source_url || fallbackSource" target="_blank" rel="noreferrer">{{
             overview?.source_name || "学习资料专区"
           }}</a>
-          · 原文、要点、截图都已保存到本地
+          · 原文和截图都已保存到本地
         </p>
       </div>
       <div class="study-actions">
@@ -75,7 +75,7 @@
         <header class="study-day-head">
           <div>
             <span class="study-eyebrow">{{ fullDate(activeDay.date) }}</span>
-            <h2>当日复盘总结</h2>
+            <h2>当日复盘原文</h2>
           </div>
           <div class="study-tags">
             <span v-for="category in activeDay.categories" :key="category">{{ category }}</span>
@@ -95,7 +95,13 @@
             </div>
           </header>
 
-          <div class="study-summary study-rich" v-if="note.summary_html" v-html="note.summary_html"></div>
+          <section class="study-transcript-block" v-if="note.transcript_html">
+            <div class="study-transcript-head">
+              <strong>原文转录</strong>
+              <span>OCR 校正 · {{ note.word_count }} 字</span>
+            </div>
+            <div class="study-transcript study-rich" v-html="note.transcript_html"></div>
+          </section>
 
           <div class="study-gallery-wrap" v-if="note.images.length">
             <div class="study-gallery-head">
@@ -117,14 +123,6 @@
             </div>
           </div>
 
-          <details class="study-original">
-            <summary>
-              <span>展开 OCR 校正全文</span>
-              <small>原文转录 · 补充 · 待补 · {{ note.word_count }} 字</small>
-            </summary>
-            <div class="study-content study-rich" v-html="note.content_html"></div>
-          </details>
-
           <footer class="study-note-foot">
             <a :href="note.source_url" target="_blank" rel="noreferrer">查看原站整理稿 ↗</a>
             <span>同步于 {{ formatTime(note.last_synced_at) }}</span>
@@ -135,7 +133,7 @@
 
     <div class="study-empty" v-else>
       <strong>还没有学习资料</strong>
-      <p>点一下同步，就会从学习专区把截图整理稿抓取进来，按资料日期生成每日复盘。</p>
+      <p>点一下同步，就会从学习专区把截图整理稿的原文转录抓取进来，按资料日期归档。</p>
       <button class="study-btn primary" :disabled="syncing || loading" @click="sync">
         {{ syncing ? "同步中…" : "同步学习专区" }}
       </button>
@@ -680,15 +678,37 @@ button.study-date.active .study-date-meta small {
   margin: 0;
 }
 
-.study-summary {
+.study-transcript-block {
+  margin-top: 16px;
+}
+
+.study-transcript-head {
+  align-items: baseline;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  padding: 0 2px;
+}
+
+.study-transcript-head strong {
+  color: #0f5f59;
+  font-size: 14px;
+}
+
+.study-transcript-head span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.study-transcript {
   background: #f4fbf9;
   border: 1px solid #d4ece7;
   border-radius: 12px;
   color: #253447;
-  font-size: 15px;
-  line-height: 1.95;
-  margin-top: 16px;
-  padding: 16px 18px;
+  font-size: 16px;
+  line-height: 2.05;
+  padding: 20px 22px;
 }
 
 .study-rich :deep(p) {
@@ -844,61 +864,6 @@ button.study-shot:hover:not(:disabled) {
   padding: 0 6px;
   position: absolute;
   top: 6px;
-}
-
-.study-original {
-  border-bottom: 1px solid #e8eef0;
-  border-top: 1px solid #e8eef0;
-  margin-top: 16px;
-}
-
-.study-original summary {
-  align-items: center;
-  color: #0f5f59;
-  cursor: pointer;
-  display: flex;
-  font-size: 13px;
-  font-weight: 700;
-  gap: 10px;
-  justify-content: space-between;
-  list-style: none;
-  padding: 12px 2px;
-  user-select: none;
-}
-
-.study-original summary::-webkit-details-marker {
-  display: none;
-}
-
-.study-original summary::before {
-  color: #0f766e;
-  content: "▸";
-  flex: 0 0 auto;
-  font-size: 13px;
-  margin-right: 2px;
-  transition: transform 0.15s;
-}
-
-.study-original[open] summary::before {
-  transform: rotate(90deg);
-}
-
-.study-original summary span {
-  flex: 1;
-}
-
-.study-original summary small {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-  text-align: right;
-}
-
-.study-content {
-  color: #2f3d4f;
-  font-size: 14px;
-  line-height: 1.9;
-  padding: 4px 2px 16px;
 }
 
 .study-note-foot {
@@ -1112,9 +1077,10 @@ button.study-lb-btn:hover:not(:disabled) {
     font-size: 18px;
   }
 
-  .study-summary {
-    font-size: 14px;
-    padding: 13px 14px;
+  .study-transcript {
+    font-size: 15px;
+    line-height: 2;
+    padding: 14px;
   }
 
   .study-gallery {
@@ -1122,15 +1088,5 @@ button.study-lb-btn:hover:not(:disabled) {
     grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
   }
 
-  .study-original summary {
-    align-items: flex-start;
-    flex-wrap: wrap;
-  }
-
-  .study-original summary small {
-    flex-basis: 100%;
-    padding-left: 18px;
-    text-align: left;
-  }
 }
 </style>
