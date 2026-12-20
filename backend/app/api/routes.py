@@ -1703,3 +1703,56 @@ def _run_rebuild_background(log_id: int) -> None:
         run_rebuild_task(db, log_id)
     finally:
         db.close()
+
+
+# ===== 学习复盘 =====
+# 资料正文/摘要/截图元数据在 study_note、study_note_image；截图文件在 data/study。
+
+
+@router.get("/study/overview")
+def study_overview(db: Session = Depends(get_db)):
+    from app.services.study_service import get_study_overview
+
+    return get_study_overview(db)
+
+
+@router.get("/study/notes/{note_id}")
+def study_note_detail(note_id: int, db: Session = Depends(get_db)):
+    from app.services.study_service import get_study_note
+
+    note = get_study_note(db, note_id)
+    if note is None:
+        raise HTTPException(status_code=404, detail="学习资料不存在")
+    return note
+
+
+@router.post("/study/sync")
+def study_sync(db: Session = Depends(get_db)):
+    from app.services.study_service import StudySyncError, sync_study_notes
+
+    try:
+        return sync_study_notes(db)
+    except StudySyncError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/study/images/{image_id}")
+def study_image(image_id: int, db: Session = Depends(get_db)):
+    import mimetypes
+
+    from app.models.study import StudyNoteImage
+    from app.services.study_service import STUDY_ROOT
+
+    image = db.get(StudyNoteImage, image_id)
+    if image is None:
+        raise HTTPException(status_code=404, detail="截图不存在")
+    root = STUDY_ROOT.resolve()
+    path = (root / image.local_path).resolve()
+    if root not in path.parents or not path.is_file():
+        raise HTTPException(status_code=404, detail="截图文件不存在")
+    media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    return FileResponse(
+        path,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=3600"},
+    )

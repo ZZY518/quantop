@@ -9,3 +9,5 @@ akshare==1.17.87
 baostock==0.8.9
 playwright==1.62.0
 imageio-ffmpeg>=0.5.0
+beautifulsoup4==4.15.0
+requests==2.34.2

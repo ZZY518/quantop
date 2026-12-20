@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     database_url: str | None = None
     data_source: str = "akshare"
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    study_source_url: str = "http://1.12.208.7:8888/study/"
 
     model_config = {"env_prefix": "QUANTOP_"}
 

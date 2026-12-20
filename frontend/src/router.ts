@@ -27,6 +27,7 @@ import HuaweiChainView from "@/views/HuaweiChainView.vue";
 import NewHighView from "@/views/NewHighView.vue";
 import SectorFundsView from "@/views/SectorFundsView.vue";
 import SectorFundRenderView from "@/views/SectorFundRenderView.vue";
+import StudyView from "@/views/StudyView.vue";
 
 const router = createRouter({
   history: createWebHistory(),
@@ -45,6 +46,7 @@ const router = createRouter({
     { path: "/sync", component: SyncView },
     { path: "/scheduler", component: SchedulerView },
     { path: "/backtest", component: BacktestView },
+    { path: "/study", component: StudyView },
     {
       path: "/video",
       component: StudioView,

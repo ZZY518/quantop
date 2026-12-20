@@ -403,6 +403,70 @@ export type SchedulerConfigInput = {
   description?: string | null;
 };
 
+export type StudyImage = {
+  id: number;
+  url: string;
+  alt: string;
+  position: number;
+};
+
+export type StudyNote = {
+  id: number;
+  note_date: string;
+  title: string;
+  category: string | null;
+  source_url: string;
+  source_site: string | null;
+  summary_html: string;
+  summary_text: string;
+  content_html: string;
+  screenshot_count: number;
+  word_count: number;
+  images: StudyImage[];
+  last_synced_at: string | null;
+  updated_at: string | null;
+  content_text?: string;
+};
+
+export type StudyDay = {
+  date: string;
+  note_count: number;
+  screenshot_count: number;
+  categories: string[];
+  notes: StudyNote[];
+};
+
+export type StudyOverview = {
+  source_url: string;
+  source_name: string;
+  total_days: number;
+  total_notes: number;
+  total_images: number;
+  last_synced_at: string | null;
+  days: StudyDay[];
+};
+
+export type StudySyncResult = {
+  source_url: string;
+  source_name: string;
+  added: number;
+  updated: number;
+  unchanged: number;
+  downloaded_images: number;
+  errors: string[];
+  total_notes: number;
+  total_days: number;
+  synced_at: string;
+};
+
+export function studyOverview(): Promise<StudyOverview> {
+  return apiGet<StudyOverview>("/study/overview");
+}
+
+export function syncStudy(): Promise<StudySyncResult> {
+  return apiPost<StudySyncResult>("/study/sync");
+}
+
 export async function apiGet<T>(path: string): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`);
   if (!res.ok) throw new Error(await errorMessage(res, "GET", path));

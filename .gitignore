@@ -48,3 +48,6 @@ data/backtest/run_*.json
 
 # 数据库备份（本地文件，不入库）
 data/*.db.bak*
+
+# Study screenshots are local sync assets (not committed)
+data/study/
