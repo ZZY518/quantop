@@ -2,7 +2,7 @@
   <div class="page study-page">
     <section class="study-hero">
       <div class="study-hero-copy">
-        <span class="study-kicker">📚 学习资料 · 每日复盘</span>
+        <span class="study-kicker">📚 学习复盘 · 学习资料原文</span>
         <h1>学习复盘</h1>
         <p>把截图转文字的学习资料按日期归档，只放原文转录，随时回看原话和原图。</p>
         <p class="study-source">

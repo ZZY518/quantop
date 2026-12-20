@@ -2,8 +2,8 @@
   <div class="page dr-page">
     <section class="dr-hero">
       <div class="dr-hero-copy">
-        <span class="dr-kicker">📒 每日复盘 · 实战教学模拟盘</span>
-        <h1>每日复盘</h1>
+        <span class="dr-kicker">📒 学习复盘 / 实战教学 · 模拟盘</span>
+        <h1>实战教学</h1>
         <p>逻辑讲解、盘前盘中盘后总结转成原文；交割单、持仓、收益截图按当天顺序<strong>原图直出</strong>。</p>
         <p class="dr-hero-meta" v-if="overview">
           已归档 {{ overview.date_start }} ～ {{ overview.date_end }} · 共 {{ overview.total_days }} 天
@@ -36,7 +36,7 @@
 
     <p class="dr-error" v-if="error" role="alert">{{ error }}</p>
 
-    <div class="dr-loading" v-if="loadingOverview && !overview">正在读取每日复盘…</div>
+    <div class="dr-loading" v-if="loadingOverview && !overview">正在读取实战教学…</div>
 
     <div class="dr-layout" v-else-if="overview && overview.days.length">
       <aside class="dr-dates" aria-label="日期">
@@ -152,7 +152,7 @@
       </section>
     </div>
 
-    <div class="dr-loading" v-else-if="!loadingOverview">还没有每日复盘数据。</div>
+    <div class="dr-loading" v-else-if="!loadingOverview">还没有实战教学数据。</div>
 
     <Teleport to="body">
       <div
@@ -267,7 +267,7 @@ async function loadOverview() {
     const latest = data.days[0]?.date ?? "";
     if (latest) await loadDay(latest);
   } catch (caught) {
-    error.value = `读取每日复盘失败：${messageOf(caught)}`;
+    error.value = `读取实战教学失败：${messageOf(caught)}`;
   } finally {
     loadingOverview.value = false;
   }
