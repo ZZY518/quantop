@@ -1756,3 +1756,47 @@ def study_image(image_id: int, db: Session = Depends(get_db)):
         media_type=media_type,
         headers={"Cache-Control": "public, max-age=3600"},
     )
+
+
+# ===== 每日复盘 =====
+# 逻辑讲解原文在 daily_review_item；交割单/持仓/收益原图在 daily_review_image，
+# 图片文件在 data/reviews/images，可直接内嵌显示。
+
+
+@router.get("/reviews/overview")
+def daily_reviews_overview(db: Session = Depends(get_db)):
+    from app.services.daily_review_service import get_review_overview
+
+    return get_review_overview(db)
+
+
+@router.get("/reviews/days/{review_date}")
+def daily_review_day(review_date: date, db: Session = Depends(get_db)):
+    from app.services.daily_review_service import get_review_day
+
+    day = get_review_day(db, review_date)
+    if day is None:
+        raise HTTPException(status_code=404, detail="这一天的复盘不存在")
+    return day
+
+
+@router.get("/reviews/images/{image_id}")
+def daily_review_image(image_id: int, db: Session = Depends(get_db)):
+    import mimetypes
+
+    from app.models.daily_review import DailyReviewImage
+    from app.services.daily_review_service import REVIEW_IMAGE_ROOT
+
+    image = db.get(DailyReviewImage, image_id)
+    if image is None:
+        raise HTTPException(status_code=404, detail="复盘图片不存在")
+    root = REVIEW_IMAGE_ROOT.resolve()
+    path = (root / image.filename).resolve()
+    if root not in path.parents or not path.is_file():
+        raise HTTPException(status_code=404, detail="复盘图片文件不存在")
+    media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    return FileResponse(
+        path,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=3600"},
+    )

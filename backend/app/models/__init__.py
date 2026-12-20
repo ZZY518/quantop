@@ -2,6 +2,7 @@ from app.models.sync_log import SyncTaskLog
 from app.models.scheduler_config import SchedulerConfig
 from app.models.sector_fund import SectorFundBoard, SectorFundHotBoard, SectorFundMinute
 from app.models.study import StudyNote, StudyNoteImage
+from app.models.daily_review import DailyReviewDay, DailyReviewImage, DailyReviewItem
 from app.models.domain import (
     Asset,
     BacktestEquity,
@@ -23,6 +24,9 @@ __all__ = [
     "SectorFundMinute",
     "StudyNote",
     "StudyNoteImage",
+    "DailyReviewDay",
+    "DailyReviewItem",
+    "DailyReviewImage",
     "Asset",
     "MarketBar",
     "FactorValue",

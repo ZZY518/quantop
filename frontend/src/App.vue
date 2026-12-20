@@ -23,6 +23,7 @@
       <RouterLink to="/video">视频制作</RouterLink>
       <RouterLink to="/backtest">回测</RouterLink>
       <RouterLink to="/study">学习复盘</RouterLink>
+      <RouterLink to="/daily-review">每日复盘</RouterLink>
       <RouterLink to="/sync">同步</RouterLink>
       <RouterLink to="/scheduler">定时任务</RouterLink>
     </nav>

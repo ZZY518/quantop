@@ -465,6 +465,68 @@ export function syncStudy(): Promise<StudySyncResult> {
   return apiPost<StudySyncResult>("/study/sync");
 }
 
+export type DailyReviewImage = {
+  id: number;
+  order_no: number;
+  url: string;
+  original_name: string;
+  caption: string;
+  times: string[];
+  source_mtime: string | null;
+};
+
+export type DailyReviewItem = {
+  id: number;
+  position: number;
+  order_no: number;
+  kind: "logic" | "image";
+  title: string | null;
+  published_time: string | null;
+  category: string | null;
+  paragraphs: string[];
+  notes: string[];
+  images: DailyReviewImage[];
+};
+
+export type DailyReviewDay = {
+  date: string;
+  weekday: string;
+  image_count: number;
+  logic_count: number;
+  image_only_count: number;
+  updated_at: string | null;
+  items: DailyReviewItem[];
+};
+
+export type DailyReviewDaySummary = {
+  id: number;
+  date: string;
+  weekday: string;
+  image_count: number;
+  logic_count: number;
+  image_only_count: number;
+  updated_at: string | null;
+};
+
+export type DailyReviewOverview = {
+  total_days: number;
+  total_images: number;
+  total_logic: number;
+  total_image_only: number;
+  date_start: string | null;
+  date_end: string | null;
+  api_prefix: string;
+  days: DailyReviewDaySummary[];
+};
+
+export function dailyReviewOverview(): Promise<DailyReviewOverview> {
+  return apiGet<DailyReviewOverview>("/reviews/overview");
+}
+
+export function dailyReview(date: string): Promise<DailyReviewDay> {
+  return apiGet<DailyReviewDay>(`/reviews/days/${date}`);
+}
+
 export async function apiGet<T>(path: string): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`);
   if (!res.ok) throw new Error(await errorMessage(res, "GET", path));

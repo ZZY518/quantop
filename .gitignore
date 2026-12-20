@@ -51,3 +51,6 @@ data/*.db.bak*
 
 # Study screenshots are local sync assets (not committed)
 data/study/
+
+# Daily review screenshots (local imported images, not committed)
+data/reviews/
