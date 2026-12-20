@@ -1,5 +1,6 @@
 <template>
   <div class="page dr-page">
+    <StudySectionTabs />
     <section class="dr-hero">
       <div class="dr-hero-copy">
         <span class="dr-kicker">📒 学习复盘 / 实战教学 · 模拟盘</span>
@@ -209,6 +210,7 @@ import {
   type DailyReviewItem,
   type DailyReviewOverview,
 } from "@/lib/api";
+import StudySectionTabs from "@/components/StudySectionTabs.vue";
 
 type LightboxState = {
   images: DailyReviewImage[];

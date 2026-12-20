@@ -1,5 +1,6 @@
 <template>
   <div class="page study-page">
+    <StudySectionTabs />
     <section class="study-hero">
       <div class="study-hero-copy">
         <span class="study-kicker">📚 学习复盘 · 学习资料原文</span>
@@ -192,6 +193,7 @@ import {
   type StudyNote,
   type StudyOverview,
 } from "@/lib/api";
+import StudySectionTabs from "@/components/StudySectionTabs.vue";
 
 const fallbackSource = "http://1.12.208.7:8888/study/";
 
