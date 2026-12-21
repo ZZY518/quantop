@@ -52,5 +52,7 @@ data/*.db.bak*
 # Study screenshots are local sync assets (not committed)
 data/study/
 
-# Daily review screenshots (local imported images, not committed)
-data/reviews/
+# Daily review portable data: seed JSON and screenshots are tracked; previews stay local
+data/reviews/*
+!data/reviews/images/
+!data/reviews/reviews_seed.json

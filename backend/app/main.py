@@ -30,6 +30,7 @@ app.include_router(router, prefix=settings.api_prefix)
 @app.on_event("startup")
 def on_startup() -> None:
     mark_interrupted_tasks()
+    seed_daily_reviews()
     start_scheduler()
 
 
@@ -71,5 +72,21 @@ def mark_interrupted_tasks() -> None:
             except Exception:
                 db.rollback()
                 logger.warning("could not mark interrupted tasks because the database is busy")
+    finally:
+        db.close()
+
+
+def seed_daily_reviews() -> None:
+    """代码仓库自带复盘数据；新环境数据库为空时自动恢复。"""
+    from app.services.daily_review_service import seed_daily_reviews_if_empty
+
+    db = SessionLocal()
+    try:
+        seeded = seed_daily_reviews_if_empty(db)
+        if seeded:
+            logger.info("restored daily reviews from seed: %s days", seeded)
+    except Exception:
+        db.rollback()
+        logger.exception("could not restore daily reviews from seed")
     finally:
         db.close()
