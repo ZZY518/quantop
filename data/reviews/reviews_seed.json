@@ -1,10 +1,10 @@
 {
   "version": 1,
   "totals": {
-    "days": 34,
-    "images": 412,
-    "logic": 168,
-    "image_only": 198
+    "days": 37,
+    "images": 443,
+    "logic": 184,
+    "image_only": 210
   },
   "days": [
     {
@@ -9178,6 +9178,718 @@
               "caption": "",
               "times": [],
               "source_mtime": "2026-12-20 18:11:30"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "date": "2026-12-21",
+      "weekday": "周一",
+      "image_count": 10,
+      "logic_count": 5,
+      "image_only_count": 4,
+      "items": [
+        {
+          "position": 0,
+          "order_no": 1,
+          "kind": "logic",
+          "title": "《模拟教学》12-21早盘几句话",
+          "published_time": "08:37",
+          "category": null,
+          "paragraphs": [
+            "1，还有2周，9个交易日，2026年行情就结束了。以前每年都有的跨年行情，还会有吗？如果有，以什么方式表现？这是接下来2周的观察重点。",
+            "2，美股走稳了。特别是其中的风向标英伟达,企稳明显。A股的相关板块和个股，能不能跟随企稳？重点看成交量。如果成交量继续萎缩，这些大家伙干不动。如果伴随成交量放大，中际旭创这种W底可能就真走出来了。重点看成交量变化。",
+            "3，有心人，已经统计出国家队ETF的买入，已经过了1万亿了。看看能不能带来“量变到质变”的变化。另一些有心人，看得出来，市场的短期走势，被量化交易牢牢控制了。目前的低迷行情，甚至50～60%的日成交量，都是量化交易们贡献的。想预判短期走势，只要“猜”对量化资金们的喜好和套路就行了。反过来说，普通散户，玩短线想战胜量化，太难了。。。",
+            "4，我们的模拟账户，上周五做了布局，这就是我们对行情的真实看法。今天会根据行情真实情况进行仓位和个股调整，但中线目标不变。"
+          ],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 1,
+              "filename": "2026-12-21/01_IMG_6053.PNG",
+              "original_name": "IMG_6053.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:24:50"
+            }
+          ]
+        },
+        {
+          "position": 1,
+          "order_no": 2,
+          "kind": "image",
+          "title": null,
+          "published_time": null,
+          "category": "成交明细",
+          "paragraphs": [],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 2,
+              "filename": "2026-12-21/02_IMG_6054.PNG",
+              "original_name": "IMG_6054.PNG",
+              "caption": "",
+              "times": [
+                "10:19:05",
+                "10:19:34"
+              ],
+              "source_mtime": "2026-12-23 16:24:55"
+            }
+          ]
+        },
+        {
+          "position": 2,
+          "order_no": 3,
+          "kind": "logic",
+          "title": "《模拟实战教学》--－模拟盘教学逻辑--－模拟盘买卖教学逻辑：",
+          "published_time": "10:25",
+          "category": null,
+          "paragraphs": [
+            "模拟盘仓位局部调整，清掉科创半导体ETF，继续低吸中际旭创。"
+          ],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 3,
+              "filename": "2026-12-21/03_IMG_6055.PNG",
+              "original_name": "IMG_6055.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:25:01"
+            }
+          ]
+        },
+        {
+          "position": 3,
+          "order_no": 4,
+          "kind": "image",
+          "title": null,
+          "published_time": null,
+          "category": "成交明细",
+          "paragraphs": [],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 4,
+              "filename": "2026-12-21/04_IMG_6056.PNG",
+              "original_name": "IMG_6056.PNG",
+              "caption": "",
+              "times": [
+                "10:39:56"
+              ],
+              "source_mtime": "2026-12-23 16:25:06"
+            }
+          ]
+        },
+        {
+          "position": 4,
+          "order_no": 5,
+          "kind": "logic",
+          "title": "《模拟实战教学》---模拟盘教学逻辑---华胜天成模拟盘卖出教学逻辑：",
+          "published_time": "10:48",
+          "category": null,
+          "paragraphs": [
+            "板块里它最弱，只能先出了，准备看其他"
+          ],
+          "notes": [
+            "原始截图到此为止（末句未见结尾标点）。"
+          ],
+          "images": [
+            {
+              "order_no": 5,
+              "filename": "2026-12-21/05_IMG_6057.PNG",
+              "original_name": "IMG_6057.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:25:13"
+            }
+          ]
+        },
+        {
+          "position": 5,
+          "order_no": 6,
+          "kind": "logic",
+          "title": "《模拟教学》12-21中午几句话",
+          "published_time": "11:30",
+          "category": null,
+          "paragraphs": [
+            "1，除了成交量依然放不出来，几乎可以说确实跌不动了，人心思涨了！下午，或者接下来几天，能温和放出成交量，跨年行情，或者说2027年的第一波行情，就真的要到来了！",
+            "2，但斌的东方港湾，海外账户除了英伟达和英特尔，全部仓位去重仓AI应用了。A股里的AI应用方向，也可能是2027年的主线之一了，要重视这个动向。其中的机器人板块个网络安全板块，目前最强。",
+            "3，维持上周五的观点不变：等公募基金们做好2026年的收盘年报，主流资金应该会开始发起2027年的第一波攻击了。目前他们最重仓的还是AI硬件板块，这个板块，预期有一个比较安全的反弹行情，是可以预期的。就等成交量的放大了。",
+            "4，我们的模拟账户策略已经在改变了，大家重视一下。就是在年底的时候，布局的品种，主要从中线逻辑考虑了。我们甚至配置了指数ETF基金，也是这个原因。建议买的如果是中线投资品种，可以适当持股不动了。万事俱备，等成交量放大。",
+            "不要轻易做丢筹码。"
+          ],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 6,
+              "filename": "2026-12-21/06_IMG_6058.PNG",
+              "original_name": "IMG_6058.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:25:17"
+            },
+            {
+              "order_no": 7,
+              "filename": "2026-12-21/07_IMG_6059.PNG",
+              "original_name": "IMG_6059.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:25:21"
+            }
+          ]
+        },
+        {
+          "position": 6,
+          "order_no": 8,
+          "kind": "logic",
+          "title": "《模拟教学》12-21下午盘中",
+          "published_time": "13:19",
+          "category": null,
+          "paragraphs": [
+            "模拟账户目前的持仓方向，暂时不准备大改动。但我看好的机器人板块，还没有配置。干脆把我跟踪的机器人板块的品种，给大家公开了吧！你们自己跟踪，寻找合适的价格模拟盘配置一些。机器人板块是AI应用最硬的逻辑，有可能走成2027年的第一波强势题材，值得中线跟踪。（因为还没有业绩落地的预期，还是一种强投机题材，这个一定要心中有数。)"
+          ],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 8,
+              "filename": "2026-12-21/08_IMG_6060.PNG",
+              "original_name": "IMG_6060.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:25:30"
+            }
+          ]
+        },
+        {
+          "position": 7,
+          "order_no": 9,
+          "kind": "image",
+          "title": null,
+          "published_time": null,
+          "category": "账户持仓",
+          "paragraphs": [],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 9,
+              "filename": "2026-12-21/09_IMG_6061.PNG",
+              "original_name": "IMG_6061.PNG",
+              "caption": "",
+              "times": [],
+              "source_mtime": "2026-12-23 16:25:36"
+            }
+          ]
+        },
+        {
+          "position": 8,
+          "order_no": 10,
+          "kind": "image",
+          "title": null,
+          "published_time": null,
+          "category": "行情/自选股",
+          "paragraphs": [],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 10,
+              "filename": "2026-12-21/10_IMG_6063.PNG",
+              "original_name": "IMG_6063.PNG",
+              "caption": "",
+              "times": [],
+              "source_mtime": "2026-12-23 16:25:48"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "date": "2026-12-22",
+      "weekday": "周二",
+      "image_count": 16,
+      "logic_count": 7,
+      "image_only_count": 8,
+      "items": [
+        {
+          "position": 0,
+          "order_no": 1,
+          "kind": "logic",
+          "title": "《模拟教学》12-22盘前几句话",
+          "published_time": "08:30",
+          "category": null,
+          "paragraphs": [
+            "1，全球股市实现4连涨。今天最大的看点，是A股也能放量跟涨吗？如果能放量，我们模拟账户埋伏的CPO等大票就值得期待。如果还是不放量，就还得熬。就是这么简单的逻辑。",
+            "2，昨天最强的板块是网络安全。今天看看持续性如何？这个板块出跨年强势品种的可能性比较大。还是消息刺激的强投机题材炒作性质。",
+            "3，趋势上涨的机器人板块，昨天涨的主要是材料端。昨天也把我的自选股给大家参考了，今天看看这个板块的持续性如何？行业逻辑，这个板块最好。属于AI应用最有期待的方向。",
+            "4，还有一种走势，就是不放量，继续板块轮涨。这种走势利好量化收割流动性，最不喜欢了！美国众议院通过针对我们的AI高端技术法案，利好国产替代板块，今天看看会不会轮涨到?",
+            "今日观察重点：",
+            "（1）是否放量。",
+            "(2）网络安全板块有没有持续性。",
+            "(3)机器人板块的趋势上涨是不是持续。"
+          ],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 1,
+              "filename": "2026-12-22/01_IMG_6062.PNG",
+              "original_name": "IMG_6062.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:25:43"
+            }
+          ]
+        },
+        {
+          "position": 1,
+          "order_no": 2,
+          "kind": "image",
+          "title": null,
+          "published_time": null,
+          "category": "成交明细",
+          "paragraphs": [],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 2,
+              "filename": "2026-12-22/02_IMG_6064.PNG",
+              "original_name": "IMG_6064.PNG",
+              "caption": "",
+              "times": [
+                "09:31:54"
+              ],
+              "source_mtime": "2026-12-23 16:25:53"
+            }
+          ]
+        },
+        {
+          "position": 2,
+          "order_no": 3,
+          "kind": "logic",
+          "title": "《模拟实战教学》---模拟盘教学逻辑--－模拟盘买卖教学逻辑：",
+          "published_time": "09:46",
+          "category": null,
+          "paragraphs": [
+            "网络安全/量子科技早盘分化，有回流预期，格尔软件模拟盘低吸博弈。"
+          ],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 3,
+              "filename": "2026-12-22/03_IMG_6065.PNG",
+              "original_name": "IMG_6065.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:25:56"
+            }
+          ]
+        },
+        {
+          "position": 3,
+          "order_no": 4,
+          "kind": "image",
+          "title": null,
+          "published_time": null,
+          "category": "成交明细",
+          "paragraphs": [],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 4,
+              "filename": "2026-12-22/04_IMG_6066.PNG",
+              "original_name": "IMG_6066.PNG",
+              "caption": "",
+              "times": [
+                "10:35:21"
+              ],
+              "source_mtime": "2026-12-23 16:26:01"
+            }
+          ]
+        },
+        {
+          "position": 4,
+          "order_no": 5,
+          "kind": "image",
+          "title": null,
+          "published_time": null,
+          "category": "成交明细",
+          "paragraphs": [],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 5,
+              "filename": "2026-12-22/05_IMG_6067.PNG",
+              "original_name": "IMG_6067.PNG",
+              "caption": "",
+              "times": [
+                "10:38:13"
+              ],
+              "source_mtime": "2026-12-23 16:26:05"
+            }
+          ]
+        },
+        {
+          "position": 5,
+          "order_no": 6,
+          "kind": "image",
+          "title": null,
+          "published_time": null,
+          "category": "行情/自选股",
+          "paragraphs": [],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 6,
+              "filename": "2026-12-22/06_IMG_6068.PNG",
+              "original_name": "IMG_6068.PNG",
+              "caption": "",
+              "times": [],
+              "source_mtime": "2026-12-23 16:26:09"
+            }
+          ]
+        },
+        {
+          "position": 6,
+          "order_no": 7,
+          "kind": "logic",
+          "title": "《模拟实战教学》---模拟盘教学逻辑--－模拟盘买卖教学逻辑：",
+          "published_time": "10:42",
+          "category": null,
+          "paragraphs": [
+            "华胜天成趋势走弱，模拟盘离场了！指数ETF模拟盘也暂时出掉了。降低仓位，保护账户。"
+          ],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 7,
+              "filename": "2026-12-22/07_IMG_6069.PNG",
+              "original_name": "IMG_6069.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:26:16"
+            }
+          ]
+        },
+        {
+          "position": 7,
+          "order_no": 8,
+          "kind": "image",
+          "title": null,
+          "published_time": null,
+          "category": "成交明细",
+          "paragraphs": [],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 8,
+              "filename": "2026-12-22/08_IMG_6070.PNG",
+              "original_name": "IMG_6070.PNG",
+              "caption": "",
+              "times": [
+                "10:49:34",
+                "10:49:37",
+                "10:49:40"
+              ],
+              "source_mtime": "2026-12-23 16:26:20"
+            }
+          ]
+        },
+        {
+          "position": 8,
+          "order_no": 9,
+          "kind": "logic",
+          "title": "《模拟实战教学》---模拟盘教学逻辑--－银之杰模拟盘卖出教学逻辑：",
+          "published_time": "10:52",
+          "category": null,
+          "paragraphs": [
+            "模拟盘继续降低仓位，准备好资金，调整到位后，买更有确定性的品种。"
+          ],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 9,
+              "filename": "2026-12-22/09_IMG_6071.PNG",
+              "original_name": "IMG_6071.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:26:27"
+            }
+          ]
+        },
+        {
+          "position": 9,
+          "order_no": 10,
+          "kind": "logic",
+          "title": "《模拟教学》--12-22--中午几句话",
+          "published_time": "12:33",
+          "category": null,
+          "paragraphs": [
+            "1，行情走出了最坏的走势，想骂人，你都不知道应该骂谁。罪魁祸首，还是成交量极度低迷。没有成交量的市场，就是多输的格局。只能熬了，没有更好的办法了。",
+            "2，模拟账户，做了两段极端的教学：",
+            "前半段是正常的在控制仓位的情况下，做主流题材，让资金增长曲线优美可控。",
+            "后半段失控了。缩量，题材轮动剧烈，做出了最不想做的反面教学。",
+            "主要原因是：",
+            "轻仓那段时间，后台许多留言，对我们模拟教学保持很低的仓位，很不满意，让我压力巨大。",
+            "哪怕在不想重拳出击的缩量行情，依然“埋头”想在后半段冲击一下收益率。",
+            "造成后半段，模拟教学账户失控了。归根结底问题在我，第一次做模拟教学，想的太多了，主要原因还是在我！",
+            "这种反思，也从反面验证了一个道理：如果没有小心翼翼的账户管理，哪怕和我一样，有丰富的经验，市场也会残酷地用亏损，来教激进的人“学会做人”。这种风浪不值一提，大家把心放在肚子里吧！",
+            "我今天之所以想多说两句，是因为现在我不是一个人在战斗，而是也想和大家一起交流一下。",
+            "3，接下来怎么办？还要不要继续开这个实盘教学班？我想听听大伙儿的意见。到期后暂时不开，休息一段时间，也行。",
+            "如果大伙儿强烈要求继续开班，我准备做些改变了！",
+            "我会屏蔽所有声音！只按照自己的节奏来！关闭留言区，关闭私信，关闭点赞，不再互动，不受干扰地，做一期纯粹的模拟教学。",
+            "我有信心，把更好更完美的交易成绩，展现给朋友们欣赏。",
+            "今天，把我的想法提出来。实战班都是认可信任我的朋友，我也想听听大家的心声。"
+          ],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 10,
+              "filename": "2026-12-22/10_IMG_6072.PNG",
+              "original_name": "IMG_6072.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:26:34"
+            },
+            {
+              "order_no": 11,
+              "filename": "2026-12-22/11_IMG_6073.PNG",
+              "original_name": "IMG_6073.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:26:40"
+            }
+          ]
+        },
+        {
+          "position": 10,
+          "order_no": 12,
+          "kind": "logic",
+          "title": "《模拟教学》---模拟盘教学逻辑--－中际旭创模拟盘买入教学逻辑：",
+          "published_time": "13:36",
+          "category": null,
+          "paragraphs": [
+            "午后部分抄底资金介入，模拟盘继续低吸超跌品种，摊薄成本。"
+          ],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 12,
+              "filename": "2026-12-22/12_IMG_6074.PNG",
+              "original_name": "IMG_6074.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:28:11"
+            }
+          ]
+        },
+        {
+          "position": 11,
+          "order_no": 13,
+          "kind": "image",
+          "title": null,
+          "published_time": null,
+          "category": "成交明细",
+          "paragraphs": [],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 13,
+              "filename": "2026-12-22/13_IMG_6075.PNG",
+              "original_name": "IMG_6075.PNG",
+              "caption": "",
+              "times": [
+                "13:23:37"
+              ],
+              "source_mtime": "2026-12-23 16:28:15"
+            }
+          ]
+        },
+        {
+          "position": 12,
+          "order_no": 14,
+          "kind": "image",
+          "title": null,
+          "published_time": null,
+          "category": "成交明细",
+          "paragraphs": [],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 14,
+              "filename": "2026-12-22/14_IMG_6076.PNG",
+              "original_name": "IMG_6076.PNG",
+              "caption": "",
+              "times": [
+                "13:44:49"
+              ],
+              "source_mtime": "2026-12-23 16:28:18"
+            }
+          ]
+        },
+        {
+          "position": 13,
+          "order_no": 15,
+          "kind": "logic",
+          "title": "《模拟教学》--－模拟盘教学逻辑--－中际旭创模拟盘买入教学逻辑：",
+          "published_time": "13:48",
+          "category": null,
+          "paragraphs": [
+            "中际旭创模拟盘-8%左右低吸，打算尾盘T出去，降低持仓成本。"
+          ],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 15,
+              "filename": "2026-12-22/15_IMG_6077.PNG",
+              "original_name": "IMG_6077.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:28:39"
+            }
+          ]
+        },
+        {
+          "position": 14,
+          "order_no": 16,
+          "kind": "image",
+          "title": null,
+          "published_time": null,
+          "category": "账户持仓",
+          "paragraphs": [],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 16,
+              "filename": "2026-12-22/16_IMG_6078.PNG",
+              "original_name": "IMG_6078.PNG",
+              "caption": "",
+              "times": [],
+              "source_mtime": "2026-12-23 16:28:45"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "date": "2026-12-23",
+      "weekday": "周三",
+      "image_count": 5,
+      "logic_count": 4,
+      "image_only_count": 0,
+      "items": [
+        {
+          "position": 0,
+          "order_no": 1,
+          "kind": "logic",
+          "title": "《模拟教学》12-23开盘前几句话",
+          "published_time": "08:58",
+          "category": null,
+          "paragraphs": [
+            "1，昨夜美股AI硬件板块，跟随我们A一起下跌。今天看看A能低开高走吗？",
+            "2，模拟账户的CPO中际旭创，止损位设为前低377，只要不跌破这个价格，我们决定坚定持有，硬抗了。跌破止损位，到时再评估要不要止损。这笔买入是中线思维，不是短线思维。",
+            "3，对AI硬件看空的挺多，最有说服力的观点就是涨太高了。但这次AI硬件和前面无数次板块的高潮不同，比如锂电池，商业航空，人形机器人等，这些板块大涨后的大跌，是没有业绩支撑的。而AI硬件后续2～3年，是有业绩支撑的。跌到位后，会有一次不错涨幅的反弹，是可以预期的。这就是我们布局的逻辑。看看这次能不能守到强反弹的起点。",
+            "4，短期还是缩量。这个没办法。只有成交量放大，才有大的机会了。机器人板块和量子密码板块，是短期的强投机题材方向，其中的机器人板块有业绩爆发增长预期，保持跟踪。",
+            "人人绝望的时候，再坚持一下，可能就柳暗花明了！"
+          ],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 1,
+              "filename": "2026-12-23/01_IMG_6079.PNG",
+              "original_name": "IMG_6079.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:29:00"
+            }
+          ]
+        },
+        {
+          "position": 1,
+          "order_no": 2,
+          "kind": "logic",
+          "title": "《模拟教学》--－模拟教学逻辑--－昨天模拟账户布局的格尔软件，是想赌它走成跨年妖股。",
+          "published_time": "10:39",
+          "category": null,
+          "paragraphs": [
+            "能不能走成，还不知道。你们的模拟盘如果也有，可以先自行先出。可以不用等模拟盘的信号。"
+          ],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 2,
+              "filename": "2026-12-23/02_IMG_6080.PNG",
+              "original_name": "IMG_6080.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:29:08"
+            }
+          ]
+        },
+        {
+          "position": 2,
+          "order_no": 2,
+          "kind": "logic",
+          "title": "《模拟教学》盘中教学提示：",
+          "published_time": "14:49",
+          "category": null,
+          "paragraphs": [
+            "中际旭创今日跌破止损位，我们决定等反弹后再出。不急止损。"
+          ],
+          "notes": [],
+          "images": []
+        },
+        {
+          "position": 3,
+          "order_no": 3,
+          "kind": "logic",
+          "title": "《模拟教学》12-23收盘几句话",
+          "published_time": "16:07",
+          "category": null,
+          "paragraphs": [
+            "1，今日市场继续下跌，成交量1.319万亿，很低迷。",
+            "模拟账户的中际旭创跌破了我们早上给的止损位，说明这笔交易做错了，后面需要寻找合适位置卖出了。",
+            "2，如果是投机品种，跌破止损位，应该立即卖出，这是纪律。",
+            "中线品种，跌破止损位后，仅仅是说明这个买点是错误的，后面需要重新评估这个买入理由是否还成立。如果买入理由不成立了，再在反弹的相对高位卖出。",
+            "3，中际旭创，我们模拟账户入选的理由，是它本身跌幅巨大，但业绩爆发增长的逻辑没变，并且从K线组合看，有构建W底反弹的预期，于是做了中线买入布局。",
+            "现在美国参议院，众议院，几乎0反对通过法案，禁止美国高端芯片流入中国（不但禁止卖，连租用也封杀）。这个脱钩力度，是之前没有预判到的。中际旭创等CPO板块的市场走势，对后面的业绩预期，做了很悲观的宣泄，确实需要重新考虑策略了。",
+            "4，“不要追高买股票”这条铁律，一直是我们强调的纪律。决定卖出股票的时候，也不要在市场情绪过度宣泄的时候去卖出。",
+            "即使做错了，也要等市场情绪恢复，反弹出现，再根据反弹情况，找相对高点再卖出。不要学普通散户，受情绪影响做卖出决定。这是今天的实战教学课内容。",
+            "中线品种，只有股价有效跌破前底点377（3日有效跌破，并且收盘价低于377达-3%以上），才需要最终强迫止损。目前位置，还不能排除走W底的可能。",
+            "所以，我们选择多看2日。",
+            "5，其他3只品种，也是需要等大盘反弹后再处理了。云南锗业，前面没提前上涨，今天出了个股利好，竟然有资金往下杀跌跑路！这个市场的非理性交易，已经很癫了！确定没办法了！",
+            "总之，这次模拟账户弱市里的满仓交易，作为反面教材，让大家深切体会到，几乎总是永远满仓交易的弊端了。",
+            "这些东西，交易路上都会经历。只有疼了，才会下决心去改变。",
+            "以后，大家看我们的模拟账户，在主动管理账户的情况下，平常会轻仓甚至空仓，只有确定性大的机会出现，去选择合适的时机再出手，朋友们是不是就很能理解了？",
+            "账户管理，永远是最重要的功课。",
+            "满仓操作，总会有各种意外，让你防不胜防。",
+            "这次模拟账户的错误交易，让我吸取了教学经验，必须保持独立思考。每位学员，也要深刻吸取经验，避免在以后的投资生涯中，这种情况再出现了！",
+            "一次错误不要紧。我们完全有信心，在后面的行情中，逆风翻盘！再一次走上良性的正确道路！"
+          ],
+          "notes": [],
+          "images": [
+            {
+              "order_no": 3,
+              "filename": "2026-12-23/03_IMG_6081.PNG",
+              "original_name": "IMG_6081.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:35:45"
+            },
+            {
+              "order_no": 4,
+              "filename": "2026-12-23/04_IMG_6082.PNG",
+              "original_name": "IMG_6082.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:35:51"
+            },
+            {
+              "order_no": 5,
+              "filename": "2026-12-23/05_IMG_6083.PNG",
+              "original_name": "IMG_6083.PNG",
+              "caption": "原文截图",
+              "times": [],
+              "source_mtime": "2026-12-23 16:35:56"
             }
           ]
         }
