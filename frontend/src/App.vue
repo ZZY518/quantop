@@ -28,6 +28,7 @@ const studyActive = computed(() => route.path === "/study" || route.path === "/d
       <RouterLink to="/huawei">华为算力</RouterLink>
       <RouterLink to="/new-highs">新高选股</RouterLink>
       <RouterLink to="/sector-funds">板块资金</RouterLink>
+      <RouterLink to="/sector-fund-deliverables">资金成品</RouterLink>
       <RouterLink to="/video">视频制作</RouterLink>
       <RouterLink to="/backtest">回测</RouterLink>
       <RouterLink to="/study" :class="{ 'router-link-active': studyActive }">学习复盘</RouterLink>

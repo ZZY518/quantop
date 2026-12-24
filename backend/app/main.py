@@ -6,10 +6,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router
 from app.core.config import get_settings
 from app.core.database import SessionLocal
+from app.core.logger import setup_logging
 from app.models.sync_log import SyncTaskLog
 from app.models.domain import Job
 from app.jobs.scheduler import create_scheduler, load_scheduler_jobs, scheduler_holder
 
+setup_logging()
 logger = logging.getLogger(__name__)
 
 settings = get_settings()

@@ -1493,6 +1493,166 @@ def post_sector_fund_video(
     return {"job_id": job.id, "status": job.status}
 
 
+DAILY_CARDS_ROOT = Path(__file__).resolve().parents[3] / "data" / "daily_cards"
+DELIVERABLE_SESSIONS = {"am": "午盘", "pm": "收盘"}
+CARD_FILE_KINDS = {
+    "cover": ("_cover.jpg", "image/jpeg"),
+    "card": (".png", "image/png"),
+    "txt": (".txt", "text/plain; charset=utf-8"),
+}
+
+
+def _card_path(day: str, session: str, kind: str) -> Path:
+    suffix, _ = CARD_FILE_KINDS[kind]
+    return DAILY_CARDS_ROOT / f"{day}_{session}{suffix}"
+
+
+def _latest_sectorfund_job(db: Session, day: str, session: str) -> Job | None:
+    """当天该场次的浅色成片（最新一个成功的渲染任务）。"""
+    rows = db.scalars(
+        select(Job)
+        .where(Job.type == "render_video", Job.status == "succeeded")
+        .order_by(Job.id.desc())
+        .limit(400)
+    ).all()
+    for job in rows:
+        try:
+            payload = json.loads(job.payload_json or "{}")
+        except (TypeError, ValueError):
+            continue
+        if payload.get("kind") != "sectorfund":
+            continue
+        if str(payload.get("trade_date")) != day or str(payload.get("session")) != session:
+            continue
+        if str(payload.get("theme") or "light") != "light":
+            continue
+        if (VIDEO_ROOT / f"job-{job.id}" / "output.mp4").is_file():
+            return job
+    return None
+
+
+@router.get("/market/sector-funds/deliverables")
+def get_sector_fund_deliverables(
+    trade_date: date | None = None,
+    session: str = "pm",
+    top: int = Query(default=5, ge=1, le=15),
+    db: Session = Depends(get_db),
+):
+    """网页端成品包：成片 + 封面 + 文案（与推送内容一致）。"""
+    from app.services.sector_fund_flow_service import deliverable_caption, video_payload
+
+    if session not in DELIVERABLE_SESSIONS:
+        raise HTTPException(status_code=400, detail="session must be am or pm")
+    payload = video_payload(db, trade_date, session, top)
+    day = str(payload.get("trade_date") or "")
+    if not day:
+        raise HTTPException(status_code=404, detail="no sector fund data")
+
+    txt_path = _card_path(day, session, "txt")
+    cover_path = _card_path(day, session, "cover")
+    card_path = _card_path(day, session, "card")
+    caption = (
+        txt_path.read_text(encoding="utf-8").strip()
+        if txt_path.is_file()
+        else deliverable_caption(payload, session, top)
+    )
+
+    def asset(path: Path, kind: str) -> dict | None:
+        if not path.is_file():
+            return None
+        return {
+            "filename": path.name,
+            "size": path.stat().st_size,
+            "modified_at": datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="seconds"),
+            "url": (
+                f"/api/market/sector-funds/card-file?trade_date={day}&session={session}&kind={kind}"
+            ),
+        }
+
+    job = _latest_sectorfund_job(db, day, session)
+    video = None
+    if job is not None:
+        meta = _video_meta(job, db)
+        created_local = meta["created_at"]
+        if created_local:
+            try:
+                from app.data_sources.tencent_board_fund_client import SHANGHAI_TZ
+
+                created_local = (
+                    datetime.fromisoformat(created_local)
+                    .replace(tzinfo=timezone.utc)
+                    .astimezone(SHANGHAI_TZ)
+                    .isoformat(timespec="seconds")
+                )
+            except ValueError:
+                pass
+        video = {
+            "job_id": job.id,
+            "filename": meta["filename"],
+            "size": meta["size"],
+            "duration": meta["duration"],
+            "created_at": created_local,
+            "url": f"/api/video/library/{job.id}/download",
+        }
+    return {
+        "trade_date": day,
+        "session": session,
+        "label": DELIVERABLE_SESSIONS[session],
+        "minute": payload.get("minute") or ("11:30" if session == "am" else "15:00"),
+        "caption": caption,
+        "caption_source": "file" if txt_path.is_file() else "computed",
+        "video": video,
+        "cover": asset(cover_path, "cover"),
+        "card": asset(card_path, "card"),
+        "txt": asset(txt_path, "txt"),
+    }
+
+
+@router.get("/market/sector-funds/deliverable-dates")
+def list_sector_fund_deliverable_dates(limit: int = Query(default=30, ge=1, le=120)):
+    """有成品文件的日期（午盘 / 收盘）。"""
+    if not DAILY_CARDS_ROOT.is_dir():
+        return {"dates": []}
+    found: dict[str, set[str]] = {}
+    for path in DAILY_CARDS_ROOT.iterdir():
+        parts = path.stem.split("_")
+        if len(parts) < 2:
+            continue
+        day, session = parts[0], parts[1]
+        if session not in DELIVERABLE_SESSIONS:
+            continue
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+            continue
+        if path.suffix not in {".png", ".txt", ".jpg"}:
+            continue
+        found.setdefault(day, set()).add(session)
+    dates = [
+        {"trade_date": day, "sessions": sorted(sessions)}
+        for day, sessions in sorted(found.items(), reverse=True)
+    ]
+    return {"dates": dates[:limit]}
+
+
+@router.get("/market/sector-funds/card-file")
+def download_sector_fund_card_file(
+    trade_date: str,
+    session: str = "pm",
+    kind: str = "cover",
+):
+    """下载封面 / 竖版图文卡 / 文案。"""
+    if session not in DELIVERABLE_SESSIONS:
+        raise HTTPException(status_code=400, detail="session must be am or pm")
+    if kind not in CARD_FILE_KINDS:
+        raise HTTPException(status_code=400, detail="kind must be cover | card | txt")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", trade_date):
+        raise HTTPException(status_code=400, detail="trade_date must be YYYY-MM-DD")
+    path = _card_path(trade_date, session, kind)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail=f"file not found: {path.name}")
+    media_type = CARD_FILE_KINDS[kind][1]
+    return FileResponse(path, media_type=media_type, filename=path.name)
+
+
 def _parse_clock(value: str | None, name: str):
     if not value:
         return None

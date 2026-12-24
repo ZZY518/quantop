@@ -17,6 +17,7 @@ import json
 import sqlite3
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,9 +54,39 @@ def latest_video(day: str, session: str, theme: str) -> Path | None:
 
 
 def send(media: Path, text: str) -> None:
-    subprocess.run(
+    result = subprocess.run(
         ["openclaw", "message", "send", *CHANNEL, "--message", text, "--media", str(media)],
-        check=True,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise SystemExit(f"openclaw send failed: {(result.stderr or result.stdout or '')[-600:]}")
+    print("sent", media.name, (result.stdout or "").strip().splitlines()[-1:] or "")
+
+
+def marker_path(day: str, session: str) -> Path:
+    """推送成功标记，避免后端调度和 cron 重复推送。"""
+    return CARDS / f"{day}_{session}_pushed.json"
+
+
+def already_pushed(day: str, session: str) -> bool:
+    return marker_path(day, session).is_file()
+
+
+def write_marker(day: str, session: str, video: Path, text: str) -> None:
+    marker_path(day, session).write_text(
+        json.dumps(
+            {
+                "trade_date": day,
+                "session": session,
+                "video": str(video),
+                "pushed_at": datetime.now().isoformat(timespec="seconds"),
+                "caption_head": text.splitlines()[0] if text else "",
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
     )
 
 
@@ -67,6 +98,7 @@ def main() -> None:
     ap.add_argument("--video", default=None)
     ap.add_argument("--top", type=int, default=5)
     ap.add_argument("--no-push", action="store_true")
+    ap.add_argument("--force", action="store_true", help="即使已推送过也再推一次")
     args = ap.parse_args()
 
     data = fetch(args.session, args.date, args.top)
@@ -91,10 +123,14 @@ def main() -> None:
 
     if args.no_push:
         return
+    if already_pushed(day, args.session) and not args.force:
+        print("skip: already pushed", marker_path(day, args.session))
+        return
     # 1) 成片 + 文案
     send(video, text)
     # 2) 封面图
     send(cover, "封面图（可直接当封面 / 图文用）")
+    write_marker(day, args.session, video, text)
     print("pushed")
 
 

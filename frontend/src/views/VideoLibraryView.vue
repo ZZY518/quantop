@@ -107,6 +107,7 @@ const tabs = [
   { value: "text", label: "心法" },
   { value: "inst", label: "机构" },
   { value: "stock", label: "个股" },
+  { value: "sectorfund", label: "板块资金" },
 ];
 
 const allSelected = computed(

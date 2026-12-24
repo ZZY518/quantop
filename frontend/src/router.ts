@@ -26,6 +26,7 @@ import QdiiView from "@/views/QdiiView.vue";
 import HuaweiChainView from "@/views/HuaweiChainView.vue";
 import NewHighView from "@/views/NewHighView.vue";
 import SectorFundsView from "@/views/SectorFundsView.vue";
+import SectorFundDeliverablesView from "@/views/SectorFundDeliverablesView.vue";
 import SectorFundRenderView from "@/views/SectorFundRenderView.vue";
 import StudyView from "@/views/StudyView.vue";
 import DailyReviewView from "@/views/DailyReviewView.vue";
@@ -44,6 +45,7 @@ const router = createRouter({
     { path: "/huawei", component: HuaweiChainView },
     { path: "/new-highs", component: NewHighView },
     { path: "/sector-funds", component: SectorFundsView },
+    { path: "/sector-fund-deliverables", component: SectorFundDeliverablesView },
     { path: "/sync", component: SyncView },
     { path: "/scheduler", component: SchedulerView },
     { path: "/backtest", component: BacktestView },

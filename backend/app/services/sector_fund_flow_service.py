@@ -698,6 +698,7 @@ def primary_source(db: Session, trade_date: date | None) -> str:
 
 DEFAULT_ALIASES = {
     "存储器": "存储",
+    "人工智能": "AI 应用",
     "共封装光模块(CPO）": "CPO",
     "共封装光模块(CPO)": "CPO",
     "共封装光学(CPO)": "CPO",
@@ -1113,3 +1114,43 @@ def collect_and_report(now: datetime | None = None) -> dict:
     if local.hour == 15 and local.minute >= 5:
         result["purge"] = purge_old_data()
     return result
+
+
+CARD_ACCOUNT = "资金流研习社"
+CARD_DISCLAIMER = (
+    "主力净流入 = 超大单 + 大单（板块口径，来源腾讯财经）。"
+    "盘中数据会变，收盘以最终快照为准。仅为数据记录，不构成投资建议。"
+)
+
+
+def _yi(value: float) -> str:
+    return f"{value / 1e8:+.1f} 亿"
+
+
+def deliverable_caption(payload: dict, session: str, top: int = 5) -> str:
+    """和 scripts/sector_fund_card.py 同一套口径的发布文案（网页端兜底用）。"""
+    inflow = [row for row in payload.get("inflow", []) if row.get("board_type") != "area"][:top]
+    outflow = [row for row in payload.get("outflow", []) if row.get("board_type") != "area"][:top]
+    day = str(payload.get("trade_date") or "")
+    label = "午盘" if session == "am" else "收盘"
+    minute = payload.get("minute") or ("11:30" if session == "am" else "15:00")
+    in_sum = sum(row["main_net"] for row in inflow)
+    out_sum = sum(row["main_net"] for row in outflow)
+    top_in = "、".join(row["board_name"] for row in inflow[:2]) or "—"
+    top_out = "、".join(row["board_name"] for row in outflow[:2]) or "—"
+    word = "上午" if session == "am" else "全天"
+    head = f"{word}主力：钱在往 {top_in} 挤，{top_out} 这条线在被卖"
+    detail = (
+        f"净流入 Top{len(inflow)} 合计 {in_sum / 1e8:+.0f} 亿，"
+        f"净流出 Top{len(outflow)} 合计 {out_sum / 1e8:+.0f} 亿。"
+    )
+    ins = "、".join(f"{row['board_name']} {_yi(row['main_net'])}" for row in inflow)
+    outs = "、".join(f"{row['board_name']} {_yi(row['main_net'])}" for row in outflow)
+    return (
+        f"{day[5:]} {label}资金｜{day} {minute} 快照\n\n"
+        f"{head}\n{detail}\n\n"
+        f"净流入：{ins}\n"
+        f"净流出：{outs}\n\n"
+        f"口径：{CARD_DISCLAIMER}\n"
+        f"@{CARD_ACCOUNT}｜每天 11:35 / 15:10 更新"
+    )
