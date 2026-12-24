@@ -1,6 +1,7 @@
 <template>
-  <div ref="chartRef" class="chart sector-fund-chart">
-    <div v-if="!data.series.length" class="chart-empty">暂无日内资金数据</div>
+  <div class="chart sector-fund-chart">
+    <div ref="chartRef" class="sector-fund-chart-canvas"></div>
+    <div v-if="!data.series.length" class="sector-fund-chart-empty">暂无日内资金数据</div>
   </div>
 </template>
 
@@ -161,3 +162,26 @@ onBeforeUnmount(() => {
   chart = null;
 });
 </script>
+
+<style scoped>
+.sector-fund-chart {
+  position: relative;
+}
+
+.sector-fund-chart-canvas {
+  height: 100%;
+  width: 100%;
+}
+
+.sector-fund-chart-empty {
+  align-items: center;
+  background: #ffffff;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  position: absolute;
+}
+</style>

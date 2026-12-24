@@ -181,15 +181,17 @@ const chartData = computed<SectorFundChartData>(() => ({
 
 const statusText = computed(() => {
   if (!intraday.value.trade_date) return "暂无数据（交易日 09:30–15:00 自动采集）";
+  if (!intraday.value.slots.length) return `${intraday.value.trade_date} · 暂无采集数据`;
   const count = intraday.value.series.length;
   return `${intraday.value.trade_date} · 已采集到 ${intraday.value.minute || "-"} · 展示 ${count} 个板块`;
 });
 
-const chartSubtitle = computed(() =>
-  intraday.value.slots.length
-    ? `主力净额日内走势（Top 流入 / 流出），共 ${intraday.value.slots.length} 个分钟点`
-    : "等待采集",
-);
+const chartSubtitle = computed(() => {
+  if (intraday.value.slots.length) {
+    return `主力净额日内走势（Top 流入 / 流出），共 ${intraday.value.slots.length} 个分钟点`;
+  }
+  return intraday.value.trade_date ? "该日暂无采集数据" : "等待采集";
+});
 
 const playbackLabel = computed(() => {
   const slots = intraday.value.slots;
@@ -225,12 +227,19 @@ function valueClass(value: unknown): string {
 }
 
 async function loadBasic(): Promise<void> {
-  const basic = await apiGet<{ dates: string[]; board_types: { key: string; label: string }[] }>(
+  const basic = await apiGet<{
+    dates: string[];
+    available_dates?: string[];
+    board_types: { key: string; label: string }[];
+  }>(
     "/market/sector-funds/basic",
   );
   dates.value = basic.dates;
   if (basic.board_types?.length) boardTypes.value = basic.board_types;
-  if (!selectedDate.value && basic.dates.length) selectedDate.value = basic.dates[0];
+  if (!selectedDate.value || !basic.dates.includes(selectedDate.value)) {
+    const available = basic.available_dates ?? basic.dates;
+    selectedDate.value = available.find((value) => basic.dates.includes(value)) ?? basic.dates[0] ?? "";
+  }
 }
 
 async function loadAll(): Promise<void> {

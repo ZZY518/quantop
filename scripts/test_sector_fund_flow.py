@@ -192,6 +192,24 @@ class SectorFundServiceTest(unittest.TestCase):
 
         self.assertEqual(service.available_dates(self.db), [trade_date])
 
+    def test_recent_date_options_cover_today_and_previous_week(self) -> None:
+        today = date(2026, 12, 24)
+        self.assertEqual(
+            service.recent_date_options(today=today),
+            [
+                date(2026, 12, 24),
+                date(2026, 12, 23),
+                date(2026, 12, 22),
+                date(2026, 12, 21),
+                date(2026, 12, 20),
+                date(2026, 12, 19),
+                date(2026, 12, 18),
+                date(2026, 12, 17),
+            ],
+        )
+        with self.assertRaises(ValueError):
+            service.recent_date_options(days_back=-1, today=today)
+
 
 if __name__ == "__main__":
     unittest.main()

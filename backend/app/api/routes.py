@@ -1377,11 +1377,14 @@ def get_sector_fund_basic(db: Session = Depends(get_db)):
         BOARD_TYPE_LABELS,
         available_dates,
         keep_days,
+        recent_date_options,
     )
 
     dates = available_dates(db)
+    recent_dates = recent_date_options()
     return {
-        "dates": [item.isoformat() for item in dates],
+        "dates": [item.isoformat() for item in recent_dates],
+        "available_dates": [item.isoformat() for item in dates],
         "board_types": [
             {"key": key, "label": BOARD_TYPE_LABELS[key]} for key in BOARD_TYPE_LABELS
         ],

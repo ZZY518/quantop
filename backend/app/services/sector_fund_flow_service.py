@@ -775,6 +775,14 @@ def available_dates(db: Session, limit: int = 20) -> list[date]:
     return list(rows)
 
 
+def recent_date_options(days_back: int = 7, today: date | None = None) -> list[date]:
+    """板块资金日期选项：当前日期及往前 days_back 个自然日，新的在前。"""
+    if days_back < 0:
+        raise ValueError("days_back must not be negative")
+    base = today or local_now().date()
+    return [base - timedelta(days=offset) for offset in range(days_back + 1)]
+
+
 def _latest_minute(
     db: Session, trade_date: date, board_type: str | None, cutoff: time | None, source: str | None = None
 ) -> time | None:
