@@ -10,8 +10,8 @@
           <select v-model="selectedDate" @change="loadAll">
             <option v-for="value in dates" :key="value" :value="value">{{ value }}</option>
           </select>
-          <button class="secondary" :disabled="loading" @click="loadAll">
-            {{ loading ? "刷新中" : "刷新" }}
+          <button class="secondary" :disabled="loading || refreshing" title="重新获取最新板块资金数据" @click="refreshData">
+            {{ refreshing ? "获取数据中…" : loading ? "刷新中" : "刷新" }}
           </button>
         </div>
       </div>
@@ -28,6 +28,7 @@
       </div>
 
       <p v-if="error" class="error">{{ error }}</p>
+      <p v-if="refreshMessage" class="muted">{{ refreshMessage }}</p>
 
       <div class="market-summary sector-fund-summary">
         <div>
@@ -154,6 +155,15 @@ type IntradayData = {
   rank: RankData | null;
 };
 
+type CollectResult = {
+  status: "collected" | "failed" | "skipped";
+  trade_date?: string;
+  inserted?: number;
+  updated?: number;
+  boards?: number;
+  reason?: string;
+};
+
 const dates = ref<string[]>([]);
 const boardTypes = ref<{ key: string; label: string }[]>([
   { key: "industry", label: "行业" },
@@ -163,7 +173,9 @@ const boardTypes = ref<{ key: string; label: string }[]>([
 const selectedDate = ref("");
 const boardType = ref("industry");
 const loading = ref(false);
+const refreshing = ref(false);
 const error = ref("");
+const refreshMessage = ref("");
 const videoBusy = ref(false);
 const videoMessage = ref("");
 
@@ -257,6 +269,30 @@ async function loadAll(): Promise<void> {
     error.value = exc instanceof Error ? exc.message : String(exc);
   } finally {
     loading.value = false;
+  }
+}
+
+async function refreshData(): Promise<void> {
+  if (refreshing.value || loading.value) return;
+  refreshing.value = true;
+  error.value = "";
+  refreshMessage.value = "";
+  stopPlay();
+  try {
+    const result = await apiPost<CollectResult>("/market/sector-funds/collect?force=true");
+    if (result.status !== "collected") {
+      throw new Error(result.reason || (result.status === "skipped" ? "当前非交易时段，未采集" : "未获取到数据"));
+    }
+    await loadBasic();
+    if (result.trade_date) selectedDate.value = result.trade_date;
+    await loadAll();
+    refreshMessage.value =
+      `已获取 ${result.trade_date || selectedDate.value} 数据：` +
+      `新增 ${result.inserted ?? 0} 条、更新 ${result.updated ?? 0} 条`;
+  } catch (exc) {
+    error.value = `获取数据失败：${exc instanceof Error ? exc.message : String(exc)}`;
+  } finally {
+    refreshing.value = false;
   }
 }
 

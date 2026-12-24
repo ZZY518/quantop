@@ -1437,13 +1437,11 @@ def get_sector_fund_rank(
 
 
 @router.post("/market/sector-funds/collect")
-def post_sector_fund_collect(
-    background_tasks: BackgroundTasks, force: bool = True, db: Session = Depends(get_db)
-):
+def post_sector_fund_collect(force: bool = True):
+    """立即采集一次板块分钟资金流，并返回本次采集结果。"""
     from app.services.sector_fund_flow_service import collect_intraday
 
-    background_tasks.add_task(collect_intraday, None, force)
-    return {"status": "queued", "force": force}
+    return collect_intraday(None, force)
 
 
 @router.get("/market/sector-funds/video-data")
