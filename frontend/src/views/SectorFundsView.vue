@@ -57,15 +57,12 @@
           <p class="muted">{{ chartSubtitle }}</p>
         </div>
       </div>
-      <div class="sf-panel">
-        <h3 class="sf-panel-title">主力净流入 TOP{{ chartTop }}</h3>
-        <SectorFundFlowChart :data="inflowChartData" :visible="visibleSlots" />
-      </div>
-
-      <div class="sf-panel">
-        <h3 class="sf-panel-title">主力净流出 TOP{{ chartTop }}</h3>
-        <SectorFundFlowChart :data="outflowChartData" :visible="visibleSlots" inverse />
-      </div>
+      <SectorFundVideoCanvas
+        :data="videoFrame"
+        :visible="visibleSlots"
+        :top="chartTop"
+        theme="light"
+      />
 
       <div class="playback-bar" v-if="intraday.slots.length > 0">
         <button class="playback-btn" :title="isPlaying ? '暂停' : '回放'" @click="togglePlay">
@@ -142,8 +139,8 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import SectorFundFlowChart from "@/components/SectorFundFlowChart.vue";
-import type { SectorFundChartData } from "@/components/SectorFundFlowChart.vue";
+import SectorFundVideoCanvas from "@/components/SectorFundVideoCanvas.vue";
+import type { RawVideoData } from "@/lib/sectorFundVideo";
 import { apiGet, apiPost } from "@/lib/api";
 
 type RankRow = {
@@ -161,7 +158,7 @@ type IntradayData = {
   trade_date: string | null;
   minute: string | null;
   slots: string[];
-  series: SectorFundChartData["series"];
+  series: { board_code: string; board_name: string; points: unknown[] }[];
   rank: RankData | null;
 };
 
@@ -219,15 +216,17 @@ let timer: number | null = null;
 
 const chartTop = 10;
 
-const inflowChartData = computed<SectorFundChartData>(() => ({
-  slots: intraday.value.slots,
-  series: intraday.value.series.filter((item) => item.direction !== "outflow"),
-}));
+const videoFrame = ref<RawVideoData | null>(null);
 
-const outflowChartData = computed<SectorFundChartData>(() => ({
-  slots: intraday.value.slots,
-  series: intraday.value.series.filter((item) => item.direction === "outflow"),
-}));
+/** 展示画布直接用「成片同一份数据」，保证网页显示 == 视频画面 */
+async function loadVideoFrame(): Promise<void> {
+  const query = new URLSearchParams({
+    session: videoSession.value,
+    top: String(chartTop),
+  });
+  if (selectedDate.value) query.set("trade_date", selectedDate.value);
+  videoFrame.value = await apiGet<RawVideoData>(`/market/sector-funds/video-data?${query.toString()}`);
+}
 
 const statusText = computed(() => {
   if (!intraday.value.trade_date) return "暂无数据（交易日 09:30–15:00 自动采集）";
@@ -303,6 +302,7 @@ async function loadAll(): Promise<void> {
     intraday.value = data;
     rank.value = data.rank || { trade_date: data.trade_date, minute: data.minute, inflow: [], outflow: [] };
     visibleSlots.value = data.slots.length;
+    await loadVideoFrame();
   } catch (exc) {
     error.value = exc instanceof Error ? exc.message : String(exc);
   } finally {
