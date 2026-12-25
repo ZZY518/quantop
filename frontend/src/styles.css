@@ -1068,6 +1068,17 @@ button.danger {
   height: 520px;
 }
 
+.sf-panel {
+  margin-top: 14px;
+}
+
+.sf-panel-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1f2a44;
+  margin: 0 0 4px;
+}
+
 .sector-fund-table td:nth-child(n + 3),
 .sector-fund-table th:nth-child(n + 3) {
   text-align: right;

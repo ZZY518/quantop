@@ -57,7 +57,15 @@
           <p class="muted">{{ chartSubtitle }}</p>
         </div>
       </div>
-      <SectorFundFlowChart :data="chartData" :visible="visibleSlots" />
+      <div class="sf-panel">
+        <h3 class="sf-panel-title">主力净流入 TOP{{ chartTop }}</h3>
+        <SectorFundFlowChart :data="inflowChartData" :visible="visibleSlots" />
+      </div>
+
+      <div class="sf-panel">
+        <h3 class="sf-panel-title">主力净流出 TOP{{ chartTop }}</h3>
+        <SectorFundFlowChart :data="outflowChartData" :visible="visibleSlots" inverse />
+      </div>
 
       <div class="playback-bar" v-if="intraday.slots.length > 0">
         <button class="playback-btn" :title="isPlaying ? '暂停' : '回放'" @click="togglePlay">
@@ -209,9 +217,16 @@ const visibleSlots = ref(0);
 const isPlaying = ref(false);
 let timer: number | null = null;
 
-const chartData = computed<SectorFundChartData>(() => ({
+const chartTop = 10;
+
+const inflowChartData = computed<SectorFundChartData>(() => ({
   slots: intraday.value.slots,
-  series: intraday.value.series,
+  series: intraday.value.series.filter((item) => item.direction !== "outflow"),
+}));
+
+const outflowChartData = computed<SectorFundChartData>(() => ({
+  slots: intraday.value.slots,
+  series: intraday.value.series.filter((item) => item.direction === "outflow"),
 }));
 
 const statusText = computed(() => {
@@ -223,7 +238,7 @@ const statusText = computed(() => {
 
 const chartSubtitle = computed(() => {
   if (intraday.value.slots.length) {
-    return `主力净额日内走势（Top 流入 / 流出），共 ${intraday.value.slots.length} 个分钟点`;
+    return `上：主力净流入 Top${chartTop} / 下：主力净流出 Top${chartTop}，共 ${intraday.value.slots.length} 个分钟点`;
   }
   return intraday.value.trade_date ? "该日暂无采集数据" : "等待采集";
 });

@@ -33,7 +33,7 @@ export type SectorFundChartData = {
 const INFLOW_COLORS = ["#d93025", "#e8590c", "#f08c00", "#c2255c", "#a61e4d", "#e8590c", "#f76707", "#c92a2a", "#b45309", "#9c36b5"];
 const OUTFLOW_COLORS = ["#00875a", "#0b7285", "#2b8a3e", "#1864ab", "#0c8599", "#37b24d", "#1c7ed6", "#099268", "#5c940d", "#087f5b"];
 
-const props = defineProps<{ data: SectorFundChartData; visible?: number }>();
+const props = defineProps<{ data: SectorFundChartData; visible?: number; inverse?: boolean }>();
 const chartRef = ref<HTMLDivElement | null>(null);
 let chart: echarts.ECharts | null = null;
 let observer: ResizeObserver | null = null;
@@ -85,12 +85,13 @@ function render(): void {
       legend: {
         top: 0,
         left: 0,
-        type: "scroll",
-        itemWidth: 18,
+        type: "plain",
+        itemWidth: 16,
         itemHeight: 8,
-        textStyle: { color: "#475467", fontSize: 12 },
+        itemGap: 10,
+        textStyle: { color: "#475467", fontSize: 11 },
       },
-      grid: { left: 74, right: 26, top: 52, bottom: 42 },
+      grid: { left: 74, right: 26, top: 76, bottom: 42 },
       xAxis: {
         type: "category",
         data: slots.slice(0, visible),
@@ -109,6 +110,7 @@ function render(): void {
       yAxis: {
         type: "value",
         scale: true,
+        inverse: Boolean(props.inverse),
         axisLine: { show: false },
         axisTick: { show: false },
         axisLabel: { color: "#667085", formatter: (value: number) => amountAxis(value) },
