@@ -88,7 +88,9 @@
           <p class="muted">主力净额 = 超大单 + 大单（腾讯口径，截止 {{ intraday.minute || "-" }}）</p>
         </div>
         <div class="sector-fund-actions">
-          <button :disabled="videoBusy" @click="makeVideo('light')">{{ videoBusy ? "生成中" : "生成资金视频" }}</button>
+          <button :disabled="videoBusy" @click="makeVideo('light')">
+            {{ videoBusy ? "生成中" : `生成资金视频（${videoSessionLabel}）` }}
+          </button>
         </div>
       </div>
       <p v-if="videoMessage" class="muted">{{ videoMessage }}</p>
@@ -178,6 +180,27 @@ const error = ref("");
 const refreshMessage = ref("");
 const videoBusy = ref(false);
 const videoMessage = ref("");
+
+/** 与每日推送同款：当前场次自动判定，浅色主题，时长随场次（午盘 10s / 收盘 20s） */
+function localDateKey(now: Date): string {
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+const videoSession = computed<"am" | "pm">(() => {
+  const now = new Date();
+  // 看历史日期时按收盘口径出片
+  if (selectedDate.value && selectedDate.value !== localDateKey(now)) return "pm";
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  return minutes <= 11 * 60 + 31 ? "am" : "pm";
+});
+
+const videoSeconds = computed(() => (videoSession.value === "am" ? 10 : 20));
+
+const videoSessionLabel = computed(() =>
+  videoSession.value === "am" ? `午盘 ${videoSeconds.value}s` : `收盘 ${videoSeconds.value}s`,
+);
 
 const intraday = ref<IntradayData>({ trade_date: null, minute: null, slots: [], series: [], rank: null });
 const rank = ref<RankData>({ trade_date: null, minute: null, inflow: [], outflow: [] });
@@ -338,10 +361,15 @@ async function makeVideo(theme: "dark" | "light"): Promise<void> {
   videoBusy.value = true;
   videoMessage.value = "";
   try {
-    const query = new URLSearchParams({ session: "pm", theme, top: "10", video_seconds: "20" });
+    const query = new URLSearchParams({
+      session: videoSession.value,
+      theme,
+      top: "10",
+      video_seconds: String(videoSeconds.value),
+    });
     if (selectedDate.value) query.set("trade_date", selectedDate.value);
     const result = await apiPost<{ job_id: number }>(`/market/sector-funds/video?${query.toString()}`);
-    videoMessage.value = `已提交渲染任务 #${result.job_id}，可在「视频制作 → 视频库」查看`;
+    videoMessage.value = `已提交渲染任务 #${result.job_id}（${videoSessionLabel.value} 浅色），可在「视频制作 → 视频库」查看`;
   } catch (exc) {
     videoMessage.value = exc instanceof Error ? exc.message : String(exc);
   } finally {
