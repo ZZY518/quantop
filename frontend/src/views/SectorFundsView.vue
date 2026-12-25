@@ -85,7 +85,7 @@
       <div class="section-head">
         <div>
           <h2>资金排行</h2>
-          <p class="muted">主力净额 = 超大单 + 大单（腾讯口径，截止 {{ intraday.minute || "-" }}）</p>
+          <p class="muted">主力净额 = 超大单 + 大单（公开数据整理，截止 {{ intraday.minute || "-" }}）</p>
         </div>
         <div class="sector-fund-actions">
           <button :disabled="videoBusy" @click="makeVideo('light')">

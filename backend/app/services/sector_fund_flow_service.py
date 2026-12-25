@@ -1126,7 +1126,7 @@ def collect_and_report(now: datetime | None = None) -> dict:
 
 CARD_ACCOUNT = "资金流研习社"
 CARD_DISCLAIMER = (
-    "主力净流入 = 超大单 + 大单（板块口径，来源腾讯财经）。"
+    "主力净流入 = 超大单 + 大单（板块口径，公开数据整理）。"
     "盘中数据会变，收盘以最终快照为准。仅为数据记录，不构成投资建议。"
 )
 

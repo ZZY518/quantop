@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = ROOT / "data" / "daily_cards"
 API = "http://127.0.0.1:8000/api"
 ACCOUNT = "资金流研习社"
-DISCLAIMER = "主力净流入 = 超大单 + 大单（板块口径，来源腾讯财经）。盘中数据会变，收盘以最终快照为准。仅为数据记录，不构成投资建议。"
+DISCLAIMER = "主力净流入 = 超大单 + 大单（板块口径，公开数据整理）。盘中数据会变，收盘以最终快照为准。仅为数据记录，不构成投资建议。"
 
 
 def yi(v: float) -> str:
