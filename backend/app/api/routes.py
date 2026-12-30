@@ -1417,10 +1417,26 @@ def get_sector_fund_rank(
 
 @router.post("/market/sector-funds/collect")
 def post_sector_fund_collect(force: bool = True):
-    """立即采集一次板块分钟资金流，并返回本次采集结果。"""
-    from app.services.sector_fund_flow_service import collect_intraday
+    """立即采集分钟资金流；若拿到的是当日数据，同时补一份当前场次的人气榜快照。"""
+    from app.services.sector_fund_flow_service import collect_hot_boards, collect_intraday, local_now
 
-    return collect_intraday(None, force)
+    result = collect_intraday(None, force)
+    if result.get("status") != "collected":
+        return result
+
+    now = local_now()
+    # 只允许给“今天”的行情补人气快照，避免把实时榜单写到历史交易日。
+    if result.get("trade_date") != now.date().isoformat():
+        result.update({"hot_status": "skipped", "hot_count": 0, "hot_reason": "not current trade date"})
+        return result
+
+    session = "am" if (now.hour, now.minute) <= (11, 31) else "pm"
+    hot = collect_hot_boards(session, now=now)
+    result["hot_status"] = hot.get("status", "failed")
+    result["hot_count"] = len(hot.get("boards") or []) if hot.get("status") == "collected" else 0
+    if hot.get("status") != "collected":
+        result["hot_reason"] = hot.get("reason") or "hot board collection failed"
+    return result
 
 
 @router.get("/market/sector-funds/video-data")

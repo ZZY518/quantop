@@ -169,6 +169,9 @@ type CollectResult = {
   updated?: number;
   boards?: number;
   reason?: string;
+  hot_status?: "collected" | "failed" | "skipped";
+  hot_count?: number;
+  hot_reason?: string;
 };
 
 const dates = ref<string[]>([]);
@@ -336,7 +339,12 @@ async function refreshData(): Promise<void> {
     await loadAll();
     refreshMessage.value =
       `已获取 ${result.trade_date || selectedDate.value} 数据：` +
-      `新增 ${result.inserted ?? 0} 条、更新 ${result.updated ?? 0} 条`;
+      `新增 ${result.inserted ?? 0} 条、更新 ${result.updated ?? 0} 条` +
+      (result.hot_status === "collected"
+        ? `；人气榜已更新 ${result.hot_count ?? 0} 个板块`
+        : result.hot_status
+          ? "；人气榜未更新"
+          : "");
   } catch (exc) {
     error.value = `获取数据失败：${exc instanceof Error ? exc.message : String(exc)}`;
   } finally {

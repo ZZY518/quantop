@@ -7,6 +7,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest.mock import patch
 
 from pydantic import ValidationError
 from sqlalchemy import create_engine, select
@@ -16,12 +17,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app.api.routes import clear_sync_logs  # noqa: E402
+from app.api import routes  # noqa: E402
 from app.core.database import Base  # noqa: E402
 from app.jobs import scheduler as scheduler_module  # noqa: E402
 from app.models.domain import Asset, Job  # noqa: E402
 from app.models.sync_log import SyncTaskLog  # noqa: E402
 from app.schemas.scheduler_config import SchedulerConfigCreate, SchedulerConfigUpdate  # noqa: E402
 from app.services.sync_service import DailySyncResult, SyncService  # noqa: E402
+from app.services import sector_fund_flow_service as sector_service  # noqa: E402
 
 
 class ClearLogsRegressionTest(unittest.TestCase):
@@ -96,6 +99,32 @@ class SchedulerRegressionTest(unittest.TestCase):
             self.assertIs(scheduler_module.get_scheduler(), token)
         finally:
             scheduler_module.set_scheduler(None)
+
+
+class SectorFundManualRefreshTest(unittest.TestCase):
+    def test_manual_refresh_also_collects_hot_boards_for_today(self) -> None:
+        now = datetime(2026, 12, 30, 15, 30)
+        with (
+            patch.object(sector_service, "collect_intraday", return_value={"status": "collected", "trade_date": "2026-12-30", "inserted": 2}),
+            patch.object(sector_service, "local_now", return_value=now),
+            patch.object(sector_service, "collect_hot_boards", return_value={"status": "collected", "boards": [{"rank": i} for i in range(1, 6)]}) as hot,
+        ):
+            result = routes.post_sector_fund_collect(True)
+        hot.assert_called_once_with("pm", now=now)
+        self.assertEqual(result["hot_status"], "collected")
+        self.assertEqual(result["hot_count"], 5)
+
+    def test_manual_refresh_never_writes_live_hot_boards_to_an_old_trade_date(self) -> None:
+        now = datetime(2026, 12, 30, 15, 30)
+        with (
+            patch.object(sector_service, "collect_intraday", return_value={"status": "collected", "trade_date": "2026-12-29"}),
+            patch.object(sector_service, "local_now", return_value=now),
+            patch.object(sector_service, "collect_hot_boards") as hot,
+        ):
+            result = routes.post_sector_fund_collect(True)
+        hot.assert_not_called()
+        self.assertEqual(result["hot_status"], "skipped")
+        self.assertEqual(result["hot_count"], 0)
 
 
 if __name__ == "__main__":
