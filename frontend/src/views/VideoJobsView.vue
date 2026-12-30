@@ -89,13 +89,12 @@ async function load() {
 
 function kindOf(job: Job): string {
   if (job.kind === "ranking") return "rank";
-  if (job.kind === "text") return "text";
   if (job.kind === "inst") return "inst";
   return "stock";
 }
 
 function kindLabel(job: Job): string {
-  return { rank: "榜单", text: "心法", inst: "机构", stock: "个股" }[kindOf(job)] ?? "个股";
+  return { rank: "榜单", inst: "机构", stock: "个股" }[kindOf(job)] ?? "个股";
 }
 
 function titleOf(job: Job): string {

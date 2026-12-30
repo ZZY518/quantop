@@ -16,6 +16,7 @@ export type RawSeries = {
 export type RawVideoData = {
   trade_date: string | null;
   session: string;
+  board_type?: string | null;
   minute: string | null;
   slots: string[];
   inflow: RawSeries[];
@@ -73,6 +74,7 @@ let session = "pm";
 let tradeDate = "";
 let slots: string[] = [];
 let animateFrom = "09:30";
+let boardType = "";
 let inflow: Series[] = [];
 let outflow: Series[] = [];
 let ready = false;
@@ -178,7 +180,8 @@ function drawHeader(
   ctx.textAlign = "center";
   ctx.fillStyle = theme.text;
   ctx.font = `700 64px ${FONT}`;
-  ctx.fillText("板块资金流向", W / 2, 132);
+  const universeLabel = boardType === "industry" ? "行业" : boardType === "concept" ? "概念" : boardType === "area" ? "地区" : "";
+  ctx.fillText(universeLabel ? `板块资金流向 · ${universeLabel}` : "板块资金流向", W / 2, 132);
 
   const sessionLabel = session === "am" ? "午盘 11:30" : "收盘 15:00";
   const suffix = `  ·  ${sessionLabel}`;
@@ -744,6 +747,7 @@ export type SectorFundVideoConfig = {
   top?: number;
   session?: string;
   tradeDate?: string;
+  boardType?: string | null;
   slots?: string[];
   animateFrom?: string;
   inflow?: RawSeries[];
@@ -757,6 +761,7 @@ export function configureSectorFund(input: SectorFundVideoConfig): void {
   if (input.top != null) top = clamp(input.top, 1, 15);
   if (input.session) session = input.session;
   if (input.tradeDate !== undefined) tradeDate = input.tradeDate;
+  boardType = input.boardType ?? "";
   if (input.slots) slots = input.slots;
   if (input.animateFrom) animateFrom = input.animateFrom;
   if (input.inflow) inflow = normalizeSeries(input.inflow);
@@ -764,12 +769,32 @@ export function configureSectorFund(input: SectorFundVideoConfig): void {
   if (input.ready != null) ready = input.ready;
 }
 
-/** 按「看到第几个分钟点」反推绘制进度（还原视频里的动画区间 09:30→11:30 / 11:30→15:00）。 */
-export function progressForVisibleIndex(visibleIndex: number): number {
+/** Raw data may use fixed full-day slots while only a morning/intraday prefix has values. */
+export function lastValidPointIndex(data: RawVideoData | null): number {
+  if (!data) return -1;
+  let last = -1;
+  for (const item of [...(data.inflow ?? []), ...(data.outflow ?? [])]) {
+    for (let index = Math.min(item.points.length, data.slots.length) - 1; index > last; index -= 1) {
+      const value = item.points[index];
+      if (value != null && Number.isFinite(value)) {
+        last = index;
+        break;
+      }
+    }
+  }
+  return last;
+}
+
+/**
+ * Convert "how many actual minute points are revealed" into the renderer's
+ * normalized animation progress. The data end index must be the last valid
+ * series point, not the end of the fixed 242-slot trading-day axis.
+ */
+export function progressForVisibleIndex(visibleIndex: number, dataEndIndex?: number): number {
   if (!slots.length) return 1;
-  const endIndex = slots.length - 1;
+  const endIndex = Math.min(slots.length - 1, dataEndIndex ?? slots.length - 1);
   const fromIndexRaw = slots.indexOf(animateFrom);
-  const startIndex = Math.max(0, Math.min(endIndex, fromIndexRaw >= 0 ? fromIndexRaw : 0));
+  const startIndex = Math.max(0, Math.min(Math.max(0, endIndex), fromIndexRaw >= 0 ? fromIndexRaw : 0));
   if (endIndex <= startIndex) return 1;
   const fraction = clamp((visibleIndex - startIndex) / (endIndex - startIndex), 0, 1);
   if (fraction >= 1) return 1;

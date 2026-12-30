@@ -64,7 +64,7 @@
         theme="light"
       />
 
-      <div class="playback-bar" v-if="intraday.slots.length > 0">
+      <div class="playback-bar" v-if="playbackTotal > 0">
         <button class="playback-btn" :title="isPlaying ? '暂停' : '回放'" @click="togglePlay">
           <svg v-if="isPlaying" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
             <rect x="3" y="2" width="4" height="12" rx="1" /><rect x="9" y="2" width="4" height="12" rx="1" />
@@ -77,7 +77,7 @@
           class="playback-slider"
           type="range"
           :min="1"
-          :max="Math.max(1, intraday.slots.length)"
+          :max="Math.max(1, playbackTotal)"
           :value="visibleSlots"
           :title="playbackLabel"
           @input="seekTo(Number(($event.target as HTMLInputElement).value))"
@@ -140,7 +140,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import SectorFundVideoCanvas from "@/components/SectorFundVideoCanvas.vue";
-import type { RawVideoData } from "@/lib/sectorFundVideo";
+import { lastValidPointIndex, type RawVideoData } from "@/lib/sectorFundVideo";
 import { apiGet, apiPost } from "@/lib/api";
 
 type RankRow = {
@@ -223,6 +223,7 @@ async function loadVideoFrame(): Promise<void> {
   const query = new URLSearchParams({
     session: videoSession.value,
     top: String(chartTop),
+    board_type: boardType.value,
   });
   if (selectedDate.value) query.set("trade_date", selectedDate.value);
   videoFrame.value = await apiGet<RawVideoData>(`/market/sector-funds/video-data?${query.toString()}`);
@@ -236,17 +237,23 @@ const statusText = computed(() => {
 });
 
 const chartSubtitle = computed(() => {
-  if (intraday.value.slots.length) {
-    return `上：主力净流入 Top${chartTop} / 下：主力净流出 Top${chartTop}，共 ${intraday.value.slots.length} 个分钟点`;
+  if (playbackTotal.value > 0) {
+    return `上：主力净流入 Top${chartTop} / 下：主力净流出 Top${chartTop}，共 ${playbackTotal.value} 个分钟点`;
   }
   return intraday.value.trade_date ? "该日暂无采集数据" : "等待采集";
 });
 
+/** Full-day raw slots may contain only a prefix of valid points (morning/intraday). */
+const playbackTotal = computed(() => {
+  if (!videoFrame.value) return 0;
+  return Math.max(0, lastValidPointIndex(videoFrame.value) + 1);
+});
+
 const playbackLabel = computed(() => {
-  const slots = intraday.value.slots;
-  if (!slots.length) return "-";
-  const index = Math.min(slots.length, Math.max(1, visibleSlots.value)) - 1;
-  return slots[index];
+  const slots = videoFrame.value?.slots ?? intraday.value.slots;
+  if (!slots.length || visibleSlots.value < 1) return "-";
+  const index = Math.min(slots.length - 1, Math.max(0, visibleSlots.value - 1));
+  return slots[index] ?? "-";
 });
 
 function numeric(value: unknown): number | null {
@@ -295,14 +302,17 @@ async function loadAll(): Promise<void> {
   loading.value = true;
   error.value = "";
   stopPlay();
+  videoFrame.value = null;
+  visibleSlots.value = 0;
   try {
     const query = new URLSearchParams({ board_type: boardType.value, limit: "10" });
     if (selectedDate.value) query.set("trade_date", selectedDate.value);
     const data = await apiGet<IntradayData>(`/market/sector-funds/intraday?${query.toString()}`);
     intraday.value = data;
     rank.value = data.rank || { trade_date: data.trade_date, minute: data.minute, inflow: [], outflow: [] };
-    visibleSlots.value = data.slots.length;
     await loadVideoFrame();
+    const last = lastValidPointIndex(videoFrame.value);
+    visibleSlots.value = last >= 0 ? last + 1 : 0;
   } catch (exc) {
     error.value = exc instanceof Error ? exc.message : String(exc);
   } finally {
@@ -341,7 +351,7 @@ function changeBoardType(value: string): void {
 }
 
 function seekTo(value: number): void {
-  const total = intraday.value.slots.length;
+  const total = playbackTotal.value;
   if (!total) return;
   visibleSlots.value = Math.min(total, Math.max(1, Math.round(value)));
 }
@@ -359,7 +369,7 @@ function togglePlay(): void {
     stopPlay();
     return;
   }
-  const total = intraday.value.slots.length;
+  const total = playbackTotal.value;
   if (total < 2) return;
   if (visibleSlots.value >= total) visibleSlots.value = 1;
   isPlaying.value = true;
@@ -381,6 +391,7 @@ async function makeVideo(theme: "dark" | "light"): Promise<void> {
       theme,
       top: "10",
       video_seconds: String(videoSeconds.value),
+      board_type: boardType.value,
     });
     if (selectedDate.value) query.set("trade_date", selectedDate.value);
     const result = await apiPost<{ job_id: number }>(`/market/sector-funds/video?${query.toString()}`);

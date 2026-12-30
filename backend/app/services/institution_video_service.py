@@ -15,8 +15,8 @@ def run_institution_video_task(db: Session, log_id: int, payload: dict) -> dict:
     """每日龙虎榜机构数据 → 自动出一条机构动向视频。"""
     days = max(1, min(30, int(payload.get("days") or 10)))
     top = max(1, min(10, int(payload.get("top") or 5)))
-    video_seconds = max(5, min(120, int(payload.get("video_seconds") or 20)))
-    style = str(payload.get("style") or "dark")
+    video_seconds = max(5, min(120, int(payload.get("video_seconds") or 10)))
+    style = str(payload.get("style") or "light")
     music = str(payload.get("music") or "")
 
     _progress(db, log_id, 0, 1, f"拉取最近 {days} 天龙虎榜机构数据")

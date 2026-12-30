@@ -19,7 +19,6 @@
 <script setup lang="ts">
 const tabs = [
   { path: "/video/rank", label: "榜单视频", icon: "🏆" },
-  { path: "/video/text", label: "心法视频", icon: "✍️" },
   { path: "/video/inst", label: "机构动向", icon: "🏦" },
   { path: "/video/lesson", label: "教学视频", icon: "🎓" },
   { path: "/video/lesson?style=cartoon", label: "卡通教学", icon: "🎨" },

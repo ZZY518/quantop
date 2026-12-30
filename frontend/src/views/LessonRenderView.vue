@@ -1466,6 +1466,11 @@ onMounted(async () => {
   renderMode.value = params.get("render") === "1";
   if (renderMode.value) document.body.style.margin = "0";
   await loadScript(params.get("job") || "");
+  if (loadError || scenes.length === 0) {
+    // Do not advertise a renderer for an error placeholder.
+    window.__videoRendererReady = false;
+    return;
+  }
 
   const canvas = canvasEl.value;
   if (!canvas) return;

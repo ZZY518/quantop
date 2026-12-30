@@ -125,11 +125,6 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
     elif kind == "inst":
         if not payload.get("buy") and not payload.get("sell"):
             raise ValueError("inst payload requires buy or sell list")
-    elif kind == "text":
-        if len(str(payload.get("text") or "").strip()) < 5:
-            raise ValueError("text payload requires text")
-        if theme not in {"paper", "ink", "mint"}:
-            raise ValueError(f"unsupported text theme: {theme}")
     elif kind == "ranking":
         if not payload.get("items"):
             raise ValueError("ranking payload requires items")
@@ -140,6 +135,8 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
             raise ValueError(f"unsupported sector fund session: {payload.get('session')}")
         if theme not in {"dark", "light"}:
             raise ValueError(f"unsupported sector fund theme: {theme}")
+        if str(payload.get("board_type") or "") not in {"", "industry", "concept", "area"}:
+            raise ValueError(f"unsupported sector fund board_type: {payload.get('board_type')}")
     else:
         if not symbol or not buy_date:
             raise ValueError("render_video payload requires symbol and buy_date")
@@ -191,23 +188,9 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
                 "as_of": str(payload.get("as_of") or ""),
                 "video_seconds": video_seconds,
                 "quality": quality,
-                "style": str(payload.get("style") or "classic"),
+                "style": str(payload.get("style") or "light"),
                 "buy": pack_items(payload.get("buy") or []),
                 "sell": pack_items(payload.get("sell") or []),
-            }
-        )
-    elif kind == "text":
-        page = "/text-render"
-        query = urlencode(
-            {
-                "render": "1",
-                "kind": "text",
-                "title": str(payload.get("title") or ""),
-                "text": str(payload.get("text") or "").strip(),
-                "signature": str(payload.get("signature") or ""),
-                "theme": theme,
-                "video_seconds": video_seconds,
-                "quality": quality,
             }
         )
     elif kind == "ranking":
@@ -231,18 +214,19 @@ def render_video_job(db: Session, job_id: int, payload: dict) -> dict:
         )
     elif kind == "sectorfund":
         page = "/sectorfund-render"
-        query = urlencode(
-            {
-                "render": "1",
-                "kind": "sectorfund",
-                "trade_date": str(payload.get("trade_date") or ""),
-                "session": str(payload.get("session") or "pm"),
-                "top": int(payload.get("top") or 10),
-                "theme": theme,
-                "video_seconds": video_seconds,
-                "quality": quality,
-            }
-        )
+        sector_query = {
+            "render": "1",
+            "kind": "sectorfund",
+            "trade_date": str(payload.get("trade_date") or ""),
+            "session": str(payload.get("session") or "pm"),
+            "top": int(payload.get("top") or 10),
+            "theme": theme,
+            "video_seconds": video_seconds,
+            "quality": quality,
+        }
+        if payload.get("board_type"):
+            sector_query["board_type"] = str(payload["board_type"])
+        query = urlencode(sector_query)
     else:
         page = "/video/stock"
         query_data = {

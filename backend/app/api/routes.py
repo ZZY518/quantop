@@ -66,7 +66,7 @@ from app.services.us_concept_service import list_us_concepts
 from app.services.us_sector_service import list_us_sectors
 from app.services.video_render_service import VIDEO_ROOT, list_music
 from app.services.hot_rank_service import hot_rank
-from app.jobs.scheduler import reload_scheduler_jobs, scheduler_holder
+from app.jobs.scheduler import get_scheduler, reload_scheduler_jobs
 
 router = APIRouter()
 
@@ -500,7 +500,10 @@ def list_scheduler_task_types():
 
 @router.post("/scheduler/configs", response_model=SchedulerConfigRead)
 def create_scheduler_config(payload: SchedulerConfigCreate, db: Session = Depends(get_db)):
-    payload.validate_task_type()
+    try:
+        payload.validate_task_type()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     existing = db.scalar(select(SchedulerConfig).where(SchedulerConfig.name == payload.name))
     if existing is not None:
         raise HTTPException(status_code=400, detail=f"config name already exists: {payload.name}")
@@ -515,7 +518,7 @@ def create_scheduler_config(payload: SchedulerConfigCreate, db: Session = Depend
     db.add(config)
     db.commit()
     db.refresh(config)
-    reload_scheduler_jobs(scheduler_holder)
+    reload_scheduler_jobs(get_scheduler())
     return config
 
 
@@ -537,7 +540,7 @@ def update_scheduler_config(
     config.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(config)
-    reload_scheduler_jobs(scheduler_holder)
+    reload_scheduler_jobs(get_scheduler())
     return config
 
 
@@ -563,7 +566,7 @@ def delete_scheduler_config(config_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="config not found")
     db.delete(config)
     db.commit()
-    reload_scheduler_jobs(scheduler_holder)
+    reload_scheduler_jobs(get_scheduler())
     return {"deleted": True, "id": config_id}
 
 
@@ -589,6 +592,8 @@ def list_video_jobs(db: Session = Depends(get_db)):
         if not video_path.is_file():
             continue
         payload = json.loads(job.payload_json)
+        if payload.get("kind") == "text":
+            continue
         symbol = str(payload.get("symbol") or "")
         buy_date = str(payload.get("buy_date") or "")
         asset = get_asset(db, symbol) if symbol else None
@@ -635,10 +640,10 @@ def list_video_tasks(limit: int = Query(default=60, ge=1, le=200), db: Session =
         except (TypeError, ValueError):
             payload = {}
         kind = str(payload.get("kind") or "stock")
+        if kind == "text":
+            continue
         if kind == "ranking":
             summary = f'{payload.get("title") or "榜单"} · {len(payload.get("items") or [])} 只'
-        elif kind == "text":
-            summary = f'{payload.get("title") or "心法"} · {len(str(payload.get("text") or ""))} 字'
         elif kind == "inst":
             summary = (
                 f'{payload.get("as_of") or ""} · 买 {len(payload.get("buy") or [])} / 卖 {len(payload.get("sell") or [])}'
@@ -661,7 +666,7 @@ def list_video_tasks(limit: int = Query(default=60, ge=1, le=200), db: Session =
     return items
 
 
-KIND_LABELS = {"ranking": "榜单", "text": "心法", "inst": "机构", "stock": "个股", "sectorfund": "板块资金"}
+KIND_LABELS = {"ranking": "榜单", "inst": "机构", "stock": "个股", "sectorfund": "板块资金"}
 
 
 def _safe_name(value: str) -> str:
@@ -683,9 +688,6 @@ def _video_meta(job: Job, db: Session) -> dict:
     if kind == "ranking":
         tag = str(payload.get("title") or "榜单")
         video_date = str(payload.get("as_of") or created_date)
-    elif kind == "text":
-        tag = str(payload.get("title") or "心法")
-        video_date = created_date
     elif kind == "inst":
         tag = "机构动向"
         video_date = str(payload.get("as_of") or created_date)
@@ -730,7 +732,7 @@ def list_video_library(
         select(Job).where(Job.type == "render_video", Job.status == "succeeded").order_by(Job.id.desc()).limit(limit)
     ).all()
     items = [_video_meta(job, db) for job in rows]
-    items = [item for item in items if item["downloadable"]]
+    items = [item for item in items if item["downloadable"] and item["kind"] != "text"]
     if kind:
         items = [item for item in items if item["kind"] == kind]
 
@@ -772,6 +774,12 @@ def download_library_zip(ids: str = Query(default=""), db: Session = Depends(get
         for job_id in wanted:
             job = db.get(Job, job_id)
             if job is None or job.type != "render_video":
+                continue
+            try:
+                payload = json.loads(job.payload_json or "{}")
+            except (TypeError, ValueError):
+                payload = {}
+            if payload.get("kind") == "text":
                 continue
             video_path = VIDEO_ROOT / f"job-{job_id}" / "output.mp4"
             if not video_path.is_file():
@@ -822,7 +830,6 @@ def get_sync_logs(limit: int = Query(default=50, ge=1, le=200), db: Session = De
 @router.delete("/sync/logs")
 def clear_sync_logs(db: Session = Depends(get_db)):
     result = db.execute(delete(SyncTaskLog).where(SyncTaskLog.status != "running"))
-    db.execute(delete(Job).where(Job.status != "running"))
     db.commit()
     return {"deleted_count": result.rowcount or 0}
 
@@ -1083,9 +1090,9 @@ def create_inst_video_job(payload: dict, db: Session = Depends(get_db)):
             "as_of": as_of,
             "buy": buy_items,
             "sell": sell_items,
-            "video_seconds": int(payload.get("video_seconds") or 20),
+            "video_seconds": int(payload.get("video_seconds") or 10),
             "quality": str(payload.get("quality") or "1080"),
-            "style": str(payload.get("style") or "dark"),
+            "style": str(payload.get("style") or "light"),
             "music": str(payload.get("music") or ""),
         },
     )
@@ -1289,34 +1296,6 @@ def get_video_music():
     return {"tracks": list_music()}
 
 
-@router.post("/video/text-job")
-def create_text_video_job(payload: dict, db: Session = Depends(get_db)):
-    text = str(payload.get("text") or "").strip()
-    if len(text) < 5:
-        raise HTTPException(status_code=400, detail="文字太短了，至少写几个字")
-    if len(text) > 1200:
-        raise HTTPException(status_code=400, detail="文字最多 1200 字，超出请分两条")
-    seconds = payload.get("video_seconds")
-    if not seconds:
-        # 按字数估时长：大约每秒 12 个字，再加开头结尾各 2 秒
-        seconds = max(8, min(75, round(len(text) / 12) + 4))
-    job = create_job(
-        db,
-        "render_video",
-        {
-            "kind": "text",
-            "title": str(payload.get("title") or "")[:40],
-            "text": text,
-            "signature": str(payload.get("signature") or "")[:20],
-            "theme": str(payload.get("theme") or "paper"),
-            "video_seconds": int(seconds),
-            "quality": str(payload.get("quality") or "1080"),
-            "music": str(payload.get("music") or ""),
-        },
-    )
-    return {"job_id": job.id, "video_seconds": int(seconds), "chars": len(text)}
-
-
 @router.post("/video/rank-job")
 def create_rank_video_job(payload: dict, db: Session = Depends(get_db)):
     days = int(payload.get("days") or 20)
@@ -1449,11 +1428,18 @@ def get_sector_fund_video_data(
     trade_date: date | None = None,
     session: str = "pm",
     top: int = Query(default=10, ge=1, le=15),
+    board_type: str | None = Query(default=None, pattern="^(industry|concept|area)$"),
     db: Session = Depends(get_db),
 ):
     from app.services.sector_fund_flow_service import video_payload
 
-    return video_payload(db, trade_date, session if session in {"am", "pm"} else "pm", top)
+    return video_payload(
+        db,
+        trade_date,
+        session if session in {"am", "pm"} else "pm",
+        top,
+        board_type=board_type,
+    )
 
 
 @router.post("/market/sector-funds/video")
@@ -1463,6 +1449,7 @@ def post_sector_fund_video(
     top: int = Query(default=10, ge=1, le=15),
     video_seconds: int | None = None,
     trade_date: date | None = None,
+    board_type: str | None = Query(default=None, pattern="^(industry|concept|area)$"),
     db: Session = Depends(get_db),
 ):
     from app.services.sector_fund_flow_service import local_now
@@ -1489,6 +1476,7 @@ def post_sector_fund_video(
             "top": top,
             "video_seconds": max(8, min(90, video_seconds or (10 if session == "am" else 20))),
             "quality": "1080",
+            "board_type": board_type,
         },
     )
     return {"job_id": job.id, "status": job.status}

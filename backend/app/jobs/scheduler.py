@@ -12,6 +12,8 @@ from app.models.scheduler_config import SchedulerConfig
 from app.services.sync_bridge_service import run_rebuild_task, run_sync_task
 from app.models.sync_log import SyncTaskLog
 
+logger = logging.getLogger(__name__)
+
 
 def create_scheduler() -> BackgroundScheduler:
     scheduler = BackgroundScheduler(timezone="Asia/Shanghai")
@@ -21,12 +23,26 @@ def create_scheduler() -> BackgroundScheduler:
 scheduler_holder: BackgroundScheduler | None = None
 
 
+def get_scheduler() -> BackgroundScheduler | None:
+    """Return the scheduler owned by this process (single source of truth)."""
+    return scheduler_holder
+
+
+def set_scheduler(scheduler: BackgroundScheduler | None) -> None:
+    global scheduler_holder
+    scheduler_holder = scheduler
+
+
 def load_scheduler_jobs(scheduler: BackgroundScheduler) -> None:
     db = SessionLocal()
     try:
         configs = db.query(SchedulerConfig).order_by(SchedulerConfig.id).all()
         for config in configs:
-            _add_job(scheduler, config)
+            try:
+                _add_job(scheduler, config)
+            except Exception:
+                # One bad persisted cron must not prevent the API (and all other jobs) from starting.
+                logger.exception("skip invalid scheduler config id=%s name=%s", config.id, config.name)
     finally:
         db.close()
     register_sector_fund_jobs(scheduler)
@@ -193,7 +209,7 @@ def _push_sector_fund_video(session: str) -> None:
     from pathlib import Path
 
     logger = logging.getLogger(__name__)
-    if os.getenv("QUANTOP_SECTOR_FUND_PUSH", "true").strip().lower() in {"0", "false", "no", "off"}:
+    if os.getenv("QUANTOP_SECTOR_FUND_PUSH", "false").strip().lower() not in {"1", "true", "yes", "on"}:
         return
     theme = os.getenv("QUANTOP_SECTOR_FUND_PUSH_THEME", "light").strip() or "light"
     script = Path(__file__).resolve().parents[3] / "scripts" / "push_sector_fund_video.py"
@@ -219,7 +235,7 @@ def _render_sector_fund_cards(session: str) -> None:
     logger = logging.getLogger(__name__)
     script = Path(__file__).resolve().parents[3] / "scripts" / "sector_fund_card.py"
     cmd = [sys.executable, str(script), "--session", session]
-    if os.getenv("QUANTOP_CARD_PUSH", "true").strip().lower() in {"1", "true", "yes", "on"}:
+    if os.getenv("QUANTOP_CARD_PUSH", "false").strip().lower() in {"1", "true", "yes", "on"}:
         cmd.append("--push")
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)

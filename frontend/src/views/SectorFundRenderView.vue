@@ -21,7 +21,7 @@ const canvasEl = ref<HTMLCanvasElement | null>(null);
 const renderMode = ref(false);
 const hint = ref("板块资金流视频渲染页（1080×1920）。");
 
-let config = { themeKey: "light" as "dark" | "light", seconds: 30, top: 10, session: "pm", tradeDate: "" };
+let config = { themeKey: "light" as "dark" | "light", seconds: 30, top: 10, session: "pm", tradeDate: "", boardType: "" };
 let ready = false;
 
 function parseQuery(): void {
@@ -32,11 +32,14 @@ function parseQuery(): void {
   config.seconds = clampNumber(Number(params.get("video_seconds") || (config.session === "am" ? 10 : 20)), 8, 120);
   config.top = clampNumber(Number(params.get("top") || 10), 1, 15);
   config.tradeDate = params.get("trade_date") || "";
+  const boardType = params.get("board_type") || "";
+  config.boardType = ["industry", "concept", "area"].includes(boardType) ? boardType : "";
 }
 
 async function loadData(): Promise<void> {
   const query = new URLSearchParams({ session: config.session, top: String(config.top) });
   if (config.tradeDate) query.set("trade_date", config.tradeDate);
+  if (config.boardType) query.set("board_type", config.boardType);
   const data = await apiGet<RawVideoData>(`/market/sector-funds/video-data?${query.toString()}`);
   const session = data.session === "am" ? "am" : "pm";
   configureSectorFund({
@@ -45,6 +48,7 @@ async function loadData(): Promise<void> {
     top: config.top,
     session,
     tradeDate: data.trade_date || config.tradeDate,
+    boardType: data.board_type ?? config.boardType,
     slots: data.slots || [],
     animateFrom: data.animate_from || (session === "am" ? "09:30" : "11:30"),
     inflow: data.inflow || [],
@@ -89,7 +93,12 @@ onMounted(async () => {
     ready = false;
     hint.value = `数据加载失败：${exc instanceof Error ? exc.message : String(exc)}`;
   }
-  void ready;
+  if (!ready) {
+    // The worker waits for __videoRendererReady; never expose a render callback
+    // for an error placeholder, otherwise it becomes a "successful" broken video.
+    window.__videoRendererReady = false;
+    return;
+  }
   setupRenderer();
 });
 </script>

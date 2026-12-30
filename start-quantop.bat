@@ -1,7 +1,8 @@
 @echo off
 setlocal
 
-set "QUANTOP_SECTOR_FUND_SCHEDULER_ENABLED=false"
+rem Scheduled jobs and external pushes are opt-in; run backend with --scheduler when needed.
+set "QUANTOP_SCHEDULER_ENABLED=false"
 
 echo Checking port 8000...
 for /f "tokens=5" %%a in ('netstat -ano ^| findstr /r /c:":8000 .*LISTENING"') do (
@@ -21,13 +22,13 @@ powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter 'Name=''py
 timeout /t 2 /nobreak >nul
 
 echo Starting quantop backend on http://127.0.0.1:8000
-start "quantop-backend" cmd /k "cd /d D:\aicode\quantop\backend && python run.py"
+start "quantop-backend" /D "%~dp0backend" cmd /k "..\.venv\Scripts\python.exe run.py"
 
 echo Starting quantop frontend on http://127.0.0.1:3000
-start "quantop-frontend" cmd /k "cd /d D:\aicode\quantop\frontend && npm run dev"
+start "quantop-frontend" /D "%~dp0frontend" cmd /k "npm run dev"
 
 echo Starting quantop worker...
-start "quantop-worker" cmd /k "cd /d D:\aicode\quantop\scripts && python run_worker.py"
+start "quantop-worker" /D "%~dp0scripts" cmd /k "..\.venv\Scripts\python.exe run_worker.py"
 
 echo.
 echo Open http://127.0.0.1:3000/video after all windows are ready.

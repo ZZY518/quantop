@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     data_source: str = "akshare"
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     study_source_url: str = "http://1.12.208.7:8888/study/"
+    # Background jobs and external pushes are opt-in. Pass ``run.py --scheduler``
+    # or set QUANTOP_SCHEDULER_ENABLED=true explicitly.
+    scheduler_enabled: bool = False
 
     model_config = {"env_prefix": "QUANTOP_"}
 

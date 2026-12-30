@@ -205,7 +205,14 @@ class SyncService:
         return log
 
     def sync_daily_for_video(self, symbol: str, end_date: date | None = None) -> dict:
-        sync_result = self._sync_daily_for_symbols([symbol], end_date=end_date)
+        try:
+            sync_result = self._sync_daily_for_symbols([symbol], end_date=end_date)
+            # This endpoint has no progress log whose commits would flush the bars.
+            # Commit explicitly so a successful response really persists the new rows.
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
         return {
             "rows": sync_result.total_rows,
             "changed_symbols": sync_result.changed_symbols,

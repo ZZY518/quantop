@@ -16,8 +16,6 @@ import BacktestView from "@/views/BacktestView.vue";
 import VideoMakerView from "@/views/VideoMakerView.vue";
 import RankMakerView from "@/views/RankMakerView.vue";
 import RankVideoView from "@/views/RankVideoView.vue";
-import TextVideoView from "@/views/TextVideoView.vue";
-import TextRenderView from "@/views/TextRenderView.vue";
 import InstitutionView from "@/views/InstitutionView.vue";
 import InstRenderView from "@/views/InstRenderView.vue";
 import UsSectorsView from "@/views/UsSectorsView.vue";
@@ -57,7 +55,6 @@ const router = createRouter({
       redirect: "/video/rank",
       children: [
         { path: "rank", component: RankMakerView },
-        { path: "text", component: TextVideoView },
         { path: "inst", component: InstitutionView },
         { path: "stock", component: VideoMakerView },
         { path: "jobs", component: VideoJobsView },
@@ -68,11 +65,9 @@ const router = createRouter({
       ],
     },
     { path: "/rank-video", component: RankVideoView },
-    { path: "/text-render", component: TextRenderView },
     { path: "/inst-render", component: InstRenderView },
     { path: "/sectorfund-render", component: SectorFundRenderView },
     { path: "/rank", redirect: "/video/rank" },
-    { path: "/text-video", redirect: "/video/text" },
     { path: "/institution", redirect: "/video/inst" },
   ],
 });

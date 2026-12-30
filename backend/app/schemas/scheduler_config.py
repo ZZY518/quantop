@@ -1,9 +1,20 @@
 import json
 from datetime import datetime
 
+from apscheduler.triggers.cron import CronTrigger
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.scheduler_config import SUPPORTED_TASK_TYPES
+
+
+def _validate_cron(value: str) -> str:
+    """Validate at the API boundary, before a bad row can block a later restart."""
+    expression = value.strip()
+    try:
+        CronTrigger.from_crontab(expression)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("cron must be a valid 5-field expression, e.g. '0 18 * * 1-5'") from exc
+    return expression
 
 
 class SchedulerConfigCreate(BaseModel):
@@ -13,6 +24,11 @@ class SchedulerConfigCreate(BaseModel):
     enabled: bool = True
     payload_json: dict = Field(default_factory=dict)
     description: str | None = None
+
+    @field_validator("cron")
+    @classmethod
+    def _check_cron(cls, value: str) -> str:
+        return _validate_cron(value)
 
     def validate_task_type(self) -> None:
         if self.task_type not in SUPPORTED_TASK_TYPES:
@@ -25,6 +41,11 @@ class SchedulerConfigUpdate(BaseModel):
     enabled: bool | None = None
     payload_json: dict | None = None
     description: str | None = None
+
+    @field_validator("cron")
+    @classmethod
+    def _check_cron(cls, value: str | None) -> str | None:
+        return _validate_cron(value) if value is not None else None
 
 
 class SchedulerConfigRead(BaseModel):

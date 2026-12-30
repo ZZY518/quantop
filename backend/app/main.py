@@ -9,7 +9,7 @@ from app.core.database import SessionLocal
 from app.core.logger import setup_logging
 from app.models.sync_log import SyncTaskLog
 from app.models.domain import Job
-from app.jobs.scheduler import create_scheduler, load_scheduler_jobs, scheduler_holder
+from app.jobs.scheduler import create_scheduler, get_scheduler, load_scheduler_jobs, set_scheduler
 
 setup_logging()
 logger = logging.getLogger(__name__)
@@ -33,24 +33,25 @@ app.include_router(router, prefix=settings.api_prefix)
 def on_startup() -> None:
     mark_interrupted_tasks()
     seed_daily_reviews()
-    start_scheduler()
+    if settings.scheduler_enabled:
+        start_scheduler()
 
 
 @app.on_event("shutdown")
 def on_shutdown() -> None:
-    global scheduler_holder
-    if scheduler_holder is not None:
-        scheduler_holder.shutdown(wait=False)
-        scheduler_holder = None
+    scheduler = get_scheduler()
+    if scheduler is not None:
+        scheduler.shutdown(wait=False)
+        set_scheduler(None)
 
 
 def start_scheduler() -> None:
-    global scheduler_holder
-    if scheduler_holder is not None:
+    if get_scheduler() is not None:
         return
-    scheduler_holder = create_scheduler()
-    load_scheduler_jobs(scheduler_holder)
-    scheduler_holder.start()
+    scheduler = create_scheduler()
+    load_scheduler_jobs(scheduler)
+    scheduler.start()
+    set_scheduler(scheduler)
 
 
 def mark_interrupted_tasks() -> None:

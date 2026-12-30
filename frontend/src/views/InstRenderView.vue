@@ -7,6 +7,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
+import { THEMES } from "@/lib/sectorFundVideo";
 
 type Item = {
   symbol: string;
@@ -20,18 +21,6 @@ type Item = {
 
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 const renderMode = ref(false);
-
-const LIGHT = {
-  bgTop: "#f6f8fb",
-  bgBottom: "#e9eef6",
-  ink: "#101828",
-  sub: "#667085",
-  line: "#d5dce6",
-  up: "#d92d20",
-  down: "#067647",
-  buy: "#b42318",
-  sell: "#027a48",
-};
 
 const DARK = {
   bgTop: "#0a1420",
@@ -50,15 +39,15 @@ let buyItems: Item[] = [];
 let sellItems: Item[] = [];
 let asOf = "";
 let seconds = 20;
-let styleMode: "dark" | "light" | "focus" = "dark";
+let styleMode: "dark" | "light" | "focus" = "light";
 
 function parseQuery(): void {
   const params = new URLSearchParams(window.location.search);
   renderMode.value = params.get("render") === "1";
   asOf = params.get("as_of") || "";
-  seconds = Math.max(6, Math.min(90, Number(params.get("video_seconds") || 20)));
-  const styleParam = params.get("style") || "dark";
-  styleMode = styleParam === "light" ? "light" : styleParam === "focus" ? "focus" : "dark";
+  seconds = Math.max(6, Math.min(90, Number(params.get("video_seconds") || 10)));
+  const styleParam = params.get("style") || "light";
+  styleMode = styleParam === "focus" ? "focus" : styleParam === "dark" ? "dark" : "light";
 
   const parse = (raw: string): Item[] =>
     raw
@@ -98,110 +87,339 @@ function easeOut(t: number): number {
   return 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
 }
 
+function hexAlpha(hex: string, alpha: number): string {
+  const value = parseInt(hex.replace("#", ""), 16);
+  return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
+}
+
+/**
+ * 默认浅色版：保留机构动向原来的版式（左侧大标题 + 右侧买卖合计、上下两组纵向排行卡片），
+ * 只参考板块资金视频的色调：蓝白渐变、深海蓝文字、红涨绿跌、白色面板与细网格。
+ */
 function drawLight(progress: number): void {
   const canvas = canvasEl.value;
   const ctx = canvas?.getContext("2d");
   if (!canvas || !ctx) return;
 
-  const bg = ctx.createLinearGradient(0, 0, 0, 1920);
-  bg.addColorStop(0, LIGHT.bgTop);
-  bg.addColorStop(1, LIGHT.bgBottom);
+  const theme = THEMES.light;
+  const font = '"Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif';
+  const W = 1080;
+  const H = 1920;
+  const ink = theme.text;
+  const sub = theme.muted;
+
+  // 板块资金同款浅色底：蓝白渐变 + 顶部柔光 + 极淡网格 + 暗角
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, theme.bgTop);
+  bg.addColorStop(0.55, theme.bgMid);
+  bg.addColorStop(1, theme.bgBottom);
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 1080, 1920);
+  ctx.fillRect(0, 0, W, H);
+  const glow = ctx.createRadialGradient(W * 0.5, -120, 60, W * 0.5, -120, 900);
+  glow.addColorStop(0, "rgba(64,140,255,0.10)");
+  glow.addColorStop(1, "rgba(64,140,255,0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, 700);
+  // 买入侧一抹极淡的暖光、卖出侧一抹青绿光，给浅色底增加空气感但不抢数据。
+  const warmGlow = ctx.createRadialGradient(170, 440, 20, 170, 440, 560);
+  warmGlow.addColorStop(0, "rgba(240,120,82,0.075)");
+  warmGlow.addColorStop(1, "rgba(240,120,82,0)");
+  ctx.fillStyle = warmGlow;
+  ctx.fillRect(0, 0, 800, 1040);
+  const coolGlow = ctx.createRadialGradient(930, 1190, 20, 930, 1190, 540);
+  coolGlow.addColorStop(0, "rgba(36,155,132,0.065)");
+  coolGlow.addColorStop(1, "rgba(36,155,132,0)");
+  ctx.fillStyle = coolGlow;
+  ctx.fillRect(360, 700, 720, 1000);
+  ctx.save();
+  ctx.strokeStyle = "rgba(20,33,61,0.04)";
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= W; x += 60) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, H);
+    ctx.stroke();
+  }
+  for (let y = 0; y <= H; y += 60) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+  ctx.restore();
+  const vignette = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.78);
+  vignette.addColorStop(0, "rgba(0,0,0,0)");
+  vignette.addColorStop(1, "rgba(15,23,42,0.10)");
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, W, H);
 
-  const top = ctx.createLinearGradient(0, 0, 1080, 0);
-  top.addColorStop(0, "rgba(180, 35, 24, 0.10)");
-  top.addColorStop(1, "rgba(2, 122, 72, 0.10)");
-  ctx.fillStyle = top;
-  ctx.fillRect(0, 0, 1080, 320);
-
+  // 原版大标题：左标题 + 右侧合计买卖；仅在颜色上换成浅色调
+  ctx.save();
   ctx.globalAlpha = easeOut(progress / 0.08);
-  ctx.fillStyle = LIGHT.ink;
-  ctx.font = '800 84px "Microsoft YaHei", Arial, sans-serif';
-  ctx.fillText("机构动向", 76, 200);
-  ctx.fillStyle = LIGHT.sub;
-  ctx.font = '500 32px "Microsoft YaHei", Arial, sans-serif';
-  ctx.fillText(`龙虎榜机构专用席位${asOf ? ` · ${asOf}` : ""}`, 80, 258);
-  ctx.globalAlpha = 1;
+  ctx.textAlign = "left";
+  ctx.fillStyle = sub;
+  ctx.font = `700 24px ${font}`;
+  ctx.fillText("I N S T I T U T I O N A L   F L O W", 76, 128);
+  ctx.fillStyle = ink;
+  ctx.font = `800 92px ${font}`;
+  ctx.fillText("机构动向", 74, 232);
+  const underline = ctx.createLinearGradient(76, 0, 222, 0);
+  underline.addColorStop(0, theme.inflow[0]);
+  underline.addColorStop(1, theme.inflow[1]);
+  ctx.save();
+  ctx.shadowColor = hexAlpha(theme.inflow[0], 0.28);
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetY = 3;
+  roundRect(ctx, 76, 262, 146, 5, 2.5);
+  ctx.fillStyle = underline;
+  ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = sub;
+  ctx.font = `500 30px ${font}`;
+  ctx.fillText(`龙虎榜机构专用席位${asOf ? ` · ${asOf}` : ""}`, 76, 320);
 
-  const columnTop = 340;
-  const colWidth = 460;
-  const listTop = columnTop + 46;
-  const available = 1700 - listTop;
-  const maxRows = Math.max(1, Math.max(buyItems.length, sellItems.length));
-  const rowHeight = Math.min(190, available / maxRows);
-
-  const drawColumn = (items: Item[], x: number, title: string, accent: string) => {
+  const buySum = buyItems.reduce((sum, item) => sum + item.net, 0);
+  const sellSum = sellItems.reduce((sum, item) => sum + item.net, 0);
+  const drawTotal = (y: number, label: string, value: string, accent: string) => {
+    const x = 800;
+    const w = 216;
+    const h = 90;
+    const fill = ctx.createLinearGradient(x, y, x + w, y);
+    fill.addColorStop(0, hexAlpha(accent, 0.105));
+    fill.addColorStop(0.55, "rgba(255,255,255,0.72)");
+    fill.addColorStop(1, "rgba(255,255,255,0.36)");
+    ctx.save();
+    ctx.shadowColor = hexAlpha(accent, 0.12);
+    ctx.shadowBlur = 22;
+    ctx.shadowOffsetY = 8;
+    roundRect(ctx, x, y, w, h, 22);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.restore();
+    roundRect(ctx, x, y, w, h, 22);
+    ctx.strokeStyle = hexAlpha(accent, 0.20);
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
     ctx.fillStyle = accent;
-    ctx.font = '800 40px "Microsoft YaHei", Arial, sans-serif';
-    ctx.fillText(`${title} TOP${items.length}`, x + 4, columnTop);
-    ctx.fillStyle = LIGHT.line;
-    ctx.fillRect(x + 4, columnTop + 18, colWidth - 8, 2);
+    roundRect(ctx, x + 16, y + 25, 4, h - 50, 2);
+    ctx.fill();
+    ctx.textAlign = "right";
+    ctx.fillStyle = sub;
+    ctx.font = `600 23px ${font}`;
+    ctx.fillText(label, x + w - 20, y + 31);
+    ctx.fillStyle = accent;
+    ctx.font = `800 39px ${font}`;
+    ctx.fillText(value, x + w - 20, y + 75);
+  };
+  drawTotal(139, "合计买入", `${buySum >= 0 ? "+" : ""}${buySum.toFixed(2)}亿`, theme.inflow[0]);
+  drawTotal(238, "合计卖出", `${sellSum >= 0 ? "+" : ""}${sellSum.toFixed(2)}亿`, theme.outflow[0]);
+  ctx.textAlign = "left";
+  ctx.restore();
+
+  // 原版结构完全保留：上下两个分组，每只股票一张横向圆角卡片。
+  const bodyTop = 380;
+  const bodyBottom = 1730;
+  const sectionHeaderH = 62;
+  const sectionGap = 34;
+  const rowsTotal = Math.max(1, buyItems.length + sellItems.length);
+  const rowHeight = Math.max(84, Math.min(132, (bodyBottom - bodyTop - sectionHeaderH * 2 - sectionGap) / rowsTotal));
+  const cardX = 64;
+  const cardWidth = 952;
+  const maxNet = Math.max(0.01, ...buyItems.map((i) => Math.abs(i.net)), ...sellItems.map((i) => Math.abs(i.net)));
+  let cursor = bodyTop;
+  let order = 0;
+  const totalRows = buyItems.length + sellItems.length;
+
+  const drawSection = (items: Item[], title: string, accent: string, sign: 1 | -1) => {
+    const secondary = sign > 0 ? theme.inflow[1] : theme.outflow[1];
+    const headAppear = easeOut((progress - 0.1 - (order / Math.max(1, totalRows)) * 0.7) / 0.05);
+    ctx.globalAlpha = Math.max(0.15, headAppear);
+    ctx.textAlign = "left";
+    ctx.fillStyle = accent;
+    ctx.font = `800 38px ${font}`;
+    ctx.fillText(title, cardX + 2, cursor + 40);
+    ctx.font = `700 23px ${font}`;
+    const countText = `${items.length} 只`;
+    const countWidth = ctx.measureText(countText).width + 30;
+    roundRect(ctx, cardX + cardWidth - countWidth, cursor + 8, countWidth, 38, 19);
+    ctx.fillStyle = hexAlpha(accent, 0.10);
+    ctx.fill();
+    ctx.fillStyle = accent;
+    ctx.textAlign = "center";
+    ctx.fillText(countText, cardX + cardWidth - countWidth / 2, cursor + 35);
+    ctx.textAlign = "left";
+    const divider = ctx.createLinearGradient(cardX, 0, cardX + cardWidth, 0);
+    divider.addColorStop(0, hexAlpha(accent, 0.52));
+    divider.addColorStop(0.28, hexAlpha(ink, 0.12));
+    divider.addColorStop(1, hexAlpha(ink, 0.035));
+    ctx.fillStyle = divider;
+    ctx.fillRect(cardX, cursor + 52, cardWidth, 1.5);
+    ctx.globalAlpha = 1;
+    cursor += sectionHeaderH;
 
     items.forEach((item, index) => {
-      const appear = easeOut((progress - 0.12 - index * 0.09) / 0.07);
-      if (appear <= 0) return;
-      const offset = Math.max(0, (available - items.length * rowHeight) / 2);
-      const rowTop = listTop + offset + index * rowHeight;
+      const threshold = 0.1 + (order / Math.max(1, totalRows)) * 0.7;
+      order += 1;
+      const appear = easeOut((progress - threshold) / 0.06);
+      if (appear <= 0) {
+        cursor += rowHeight;
+        return;
+      }
+      const rowTop = cursor;
+      const centerY = rowTop + rowHeight / 2;
+      const flash = Math.max(0, 1 - Math.max(0, progress - threshold) / 0.05);
 
       ctx.save();
       ctx.globalAlpha = appear;
-      ctx.translate((1 - appear) * 40, 0);
-      ctx.fillStyle = "#ffffff";
-      roundRect(ctx, x, rowTop, colWidth - 8, rowHeight - 16, 20);
+      ctx.translate((1 - appear) * 48, 0);
+
+      // 精修卡片：极淡方向色渐变 + 同色系柔光阴影 + 顶部高光
+      const cardHeight = rowHeight - 14;
+      const cardGradient = ctx.createLinearGradient(cardX, rowTop, cardX + cardWidth, rowTop);
+      if (sign > 0) {
+        cardGradient.addColorStop(0, "rgba(255,246,241,0.98)");
+        cardGradient.addColorStop(0.5, "rgba(255,255,255,0.96)");
+        cardGradient.addColorStop(1, "rgba(255,255,255,0.88)");
+      } else {
+        cardGradient.addColorStop(0, "rgba(241,251,247,0.98)");
+        cardGradient.addColorStop(0.5, "rgba(255,255,255,0.96)");
+        cardGradient.addColorStop(1, "rgba(255,255,255,0.88)");
+      }
+      ctx.save();
+      ctx.shadowColor = hexAlpha(accent, 0.14);
+      ctx.shadowBlur = 25;
+      ctx.shadowOffsetY = 8;
+      roundRect(ctx, cardX, rowTop, cardWidth, cardHeight, 22);
+      ctx.fillStyle = cardGradient;
       ctx.fill();
-      ctx.strokeStyle = LIGHT.line;
+      ctx.restore();
+      if (flash > 0) {
+        roundRect(ctx, cardX, rowTop, cardWidth, cardHeight, 22);
+        ctx.fillStyle = hexAlpha(accent, 0.12 * flash);
+        ctx.fill();
+      }
+      ctx.save();
+      roundRect(ctx, cardX, rowTop, cardWidth, cardHeight, 22);
+      ctx.clip();
+      const sheen = ctx.createLinearGradient(0, rowTop, 0, rowTop + cardHeight);
+      sheen.addColorStop(0, "rgba(255,255,255,0.70)");
+      sheen.addColorStop(0.42, "rgba(255,255,255,0)");
+      ctx.fillStyle = sheen;
+      ctx.fillRect(cardX, rowTop, cardWidth, cardHeight);
+      ctx.restore();
+      roundRect(ctx, cardX, rowTop, cardWidth, cardHeight, 22);
+      ctx.strokeStyle = hexAlpha(accent, 0.20);
       ctx.lineWidth = 1.5;
       ctx.stroke();
-      ctx.fillStyle = accent;
-      roundRect(ctx, x, rowTop, 8, rowHeight - 16, 4);
+
+      // 左侧强度条：底层极淡轨道 + 自下而上的红橙/绿青渐变光条
+      const strength = Math.min(1, Math.abs(item.net) / maxNet);
+      const barX = cardX + 15;
+      const trackTop = rowTop + 20;
+      const trackH = Math.max(8, cardHeight - 40);
+      ctx.fillStyle = hexAlpha(accent, 0.10);
+      roundRect(ctx, barX, trackTop, 6, trackH, 3);
       ctx.fill();
+      const activeH = Math.max(8, trackH * Math.max(0.12, strength));
+      const barGradient = ctx.createLinearGradient(0, trackTop + trackH - activeH, 0, trackTop + trackH);
+      barGradient.addColorStop(0, accent);
+      barGradient.addColorStop(1, secondary);
+      ctx.save();
+      ctx.shadowColor = hexAlpha(accent, 0.38);
+      ctx.shadowBlur = 12;
+      roundRect(ctx, barX, trackTop + trackH - activeH, 6, activeH, 3);
+      ctx.fillStyle = barGradient;
+      ctx.fill();
+      ctx.restore();
 
+      // 名次：浅色圆角名次牌，榜首略强化
+      const rankSize = rowHeight > 110 ? 48 : 44;
+      const rankX = cardX + 32;
+      const rankY = centerY - rankSize / 2;
+      ctx.save();
+      if (index === 0) {
+        ctx.shadowColor = hexAlpha(accent, 0.25);
+        ctx.shadowBlur = 14;
+        ctx.shadowOffsetY = 3;
+      }
+      roundRect(ctx, rankX, rankY, rankSize, rankSize, 14);
+      ctx.fillStyle = hexAlpha(accent, index === 0 ? 0.17 : 0.085);
+      ctx.fill();
+      ctx.restore();
+      roundRect(ctx, rankX, rankY, rankSize, rankSize, 14);
+      ctx.strokeStyle = hexAlpha(accent, index === 0 ? 0.44 : 0.22);
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
       ctx.fillStyle = accent;
-      ctx.font = '800 34px "Microsoft YaHei", Arial, sans-serif';
-      ctx.fillText(String(index + 1), x + 26, rowTop + 56);
-      ctx.fillStyle = LIGHT.ink;
-      ctx.font = '700 40px "Microsoft YaHei", Arial, sans-serif';
-      ctx.fillText(item.name, x + 62, rowTop + 56);
+      ctx.font = `800 ${rowHeight > 110 ? 24 : 22}px ${font}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(index + 1).padStart(2, "0"), rankX + rankSize / 2, centerY + 0.5);
+      ctx.textBaseline = "alphabetic";
+      ctx.textAlign = "left";
 
+      // 名称 / 代码
+      const nameSize = rowHeight > 110 ? 44 : 38;
+      ctx.fillStyle = ink;
+      ctx.font = `800 ${nameSize}px ${font}`;
+      ctx.fillText(item.name, cardX + 96, centerY + (rowHeight > 100 ? -4 : 10));
+
+      // 概念标签：用板块资金的轻量色彩胶囊替代原来的金色
       if (item.concept) {
         const nameWidth = ctx.measureText(item.name).width;
-        const chipX = x + 62 + nameWidth + 10;
-        ctx.font = '600 20px "Microsoft YaHei", Arial, sans-serif';
-        const chipWidth = ctx.measureText(item.concept).width + 18;
-        if (chipX + chipWidth < x + colWidth - 150) {
-          ctx.fillStyle = "rgba(180, 35, 24, 0.08)";
-          roundRect(ctx, chipX, rowTop + 26, chipWidth, 26, 13);
+        const chipX = cardX + 96 + nameWidth + 14;
+        ctx.font = `600 22px ${font}`;
+        const chipWidth = ctx.measureText(item.concept).width + 38;
+        if (chipX + chipWidth < cardX + cardWidth - 300) {
+          roundRect(ctx, chipX, centerY - (rowHeight > 100 ? 34 : 22), chipWidth, 30, 15);
+          ctx.fillStyle = hexAlpha(accent, 0.085);
           ctx.fill();
+          ctx.strokeStyle = hexAlpha(accent, 0.22);
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(chipX + 15, centerY - (rowHeight > 100 ? 19 : 7), 3, 0, Math.PI * 2);
           ctx.fillStyle = accent;
-          ctx.fillText(item.concept, chipX + 9, rowTop + 45);
+          ctx.fill();
+          ctx.fillText(item.concept, chipX + 25, centerY - (rowHeight > 100 ? 13 : 1));
         }
       }
-      ctx.fillStyle = LIGHT.sub;
-      ctx.font = '500 22px "Microsoft YaHei", Arial, sans-serif';
-      ctx.fillText(item.symbol, x + 62, rowTop + 88);
 
-      ctx.fillStyle = accent;
-      ctx.font = '800 40px "Microsoft YaHei", Arial, sans-serif';
+      if (rowHeight > 96) {
+        ctx.fillStyle = sub;
+        ctx.font = `500 22px ${font}`;
+        ctx.fillText(item.symbol || "", cardX + 96, centerY + 26);
+      }
+
+      // 净额
+      const amountGradient = ctx.createLinearGradient(cardX + cardWidth - 300, 0, cardX + cardWidth - 36, 0);
+      amountGradient.addColorStop(0, accent);
+      amountGradient.addColorStop(1, sign > 0 ? "#a82419" : "#006f52");
+      ctx.fillStyle = amountGradient;
+      ctx.font = `800 ${rowHeight > 110 ? 46 : 40}px ${font}`;
       ctx.textAlign = "right";
-      ctx.fillText(`${item.net > 0 ? "+" : ""}${item.net.toFixed(2)}亿`, x + colWidth - 34, rowTop + 56);
-      ctx.fillStyle = item.pct >= 0 ? LIGHT.up : LIGHT.down;
-      ctx.font = '700 26px "Microsoft YaHei", Arial, sans-serif';
-      ctx.fillText(`${item.pct >= 0 ? "+" : ""}${item.pct.toFixed(2)}%`, x + colWidth - 34, rowTop + 90);
+      ctx.fillText(`${sign > 0 ? "+" : ""}${item.net.toFixed(2)}亿`, cardX + cardWidth - 36, centerY + (rowHeight > 100 ? -6 : 8));
+
+      // 涨幅：红涨绿跌，与板块资金浅色主题一致
+      ctx.fillStyle = item.pct >= 0 ? theme.inflow[0] : theme.outflow[0];
+      ctx.font = `700 24px ${font}`;
+      ctx.fillText(`收盘 ${item.pct >= 0 ? "+" : ""}${item.pct.toFixed(2)}%`, cardX + cardWidth - 36, centerY + 24);
       ctx.textAlign = "left";
       ctx.restore();
+      cursor += rowHeight;
     });
   };
 
-  drawColumn(buyItems, 60, "净买入", LIGHT.buy);
-  drawColumn(sellItems, 560, "净卖出", LIGHT.sell);
+  drawSection(buyItems, "机构净买入", theme.inflow[0], 1);
+  cursor += sectionGap;
+  drawSection(sellItems, "机构净卖出", theme.outflow[0], -1);
 
-  if (progress > 0.88) {
-    ctx.globalAlpha = easeOut((progress - 0.88) / 0.08);
-    ctx.fillStyle = LIGHT.sub;
-    ctx.font = '500 26px "Microsoft YaHei", Arial, sans-serif';
+  if (progress > 0.86) {
+    ctx.globalAlpha = easeOut((progress - 0.86) / 0.08);
+    ctx.fillStyle = sub;
+    ctx.font = `500 24px ${font}`;
     ctx.textAlign = "center";
-    ctx.fillText("机构席位来自龙虎榜公开披露 · 历史数据不构成投资建议", 540, 1800);
+    ctx.fillText("机构席位来自龙虎榜公开披露 · 历史数据不构成投资建议", 540, 1804);
     ctx.textAlign = "left";
     ctx.globalAlpha = 1;
   }

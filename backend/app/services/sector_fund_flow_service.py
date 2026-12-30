@@ -956,7 +956,13 @@ def intraday_series(
     }
 
 
-def video_payload(db: Session, trade_date: date | None, session: str = "pm", top: int = 10) -> dict:
+def video_payload(
+    db: Session,
+    trade_date: date | None,
+    session: str = "pm",
+    top: int = 10,
+    board_type: str | None = None,
+) -> dict:
     """给渲染页用的数据：时间刻度按全天，午盘只画到 11:30，收盘接着 11:30 往下走。"""
     cutoff = SESSION_CUTOFFS.get(session, SESSION_CUTOFFS["pm"])
     if trade_date is None:
@@ -970,29 +976,30 @@ def video_payload(db: Session, trade_date: date | None, session: str = "pm", top
         "outflow": [],
         "hot": [],
         "animate_from": "09:30",
+        "board_type": board_type,
     }
     if trade_date is None:
         return empty
 
+    # Query path must stay read-only. Hot-board snapshots are archived by the
+    # scheduled collector; a missing snapshot is simply an empty decoration,
+    # never a reason to fetch today's live ranking into a historical date.
     hot_rows = latest_hot_boards(db, trade_date, session)
-    if not hot_rows:
-        collect_hot_boards(session, now=datetime.combine(trade_date, datetime.min.time(), SHANGHAI_TZ))
-        hot_rows = latest_hot_boards(db, trade_date, session)
+    if board_type:
+        hot_rows = [row for row in hot_rows if row["board_type"] == board_type]
 
     source = primary_source(db, trade_date)
-    name_to_code = {
-        row[0]: row[1]
-        for row in db.execute(
-            select(SectorFundMinute.board_name, SectorFundMinute.board_code)
-            .where(SectorFundMinute.trade_date == trade_date, SectorFundMinute.source == source)
-            .distinct()
-        ).all()
-    }
+    name_stmt = select(SectorFundMinute.board_name, SectorFundMinute.board_code).where(
+        SectorFundMinute.trade_date == trade_date, SectorFundMinute.source == source
+    )
+    if board_type:
+        name_stmt = name_stmt.where(SectorFundMinute.board_type == board_type)
+    name_to_code = {row[0]: row[1] for row in db.execute(name_stmt.distinct()).all()}
     hot_codes = [name_to_code[row["board_name"]] for row in hot_rows if row["board_name"] in name_to_code]
     watch_codes = [code for code in resolve_watch_codes(db, trade_date, source, cutoff) if code in name_to_code.values()]
 
     # 截止时刻的全量主力净额：定 Top 榜方向 + 人气/关注并入后的两侧条数对齐
-    cutoff_minute = _latest_minute(db, trade_date, None, cutoff, source)
+    cutoff_minute = _latest_minute(db, trade_date, board_type, cutoff, source)
     cutoff_values: dict[str, float] = {}
     if cutoff_minute is not None:
         cutoff_values = {
@@ -1008,14 +1015,12 @@ def video_payload(db: Session, trade_date: date | None, session: str = "pm", top
         }
 
     # 只保留当天有分钟序列的板块，避免补齐时挑到没有曲线的空板块
-    known_codes = {
-        code
-        for (code,) in db.execute(
-            select(SectorFundMinute.board_code)
-            .where(SectorFundMinute.trade_date == trade_date, SectorFundMinute.source == source)
-            .distinct()
-        ).all()
-    }
+    known_stmt = select(SectorFundMinute.board_code).where(
+        SectorFundMinute.trade_date == trade_date, SectorFundMinute.source == source
+    )
+    if board_type:
+        known_stmt = known_stmt.where(SectorFundMinute.board_type == board_type)
+    known_codes = {code for (code,) in db.execute(known_stmt.distinct()).all()}
     cutoff_values = {code: value for code, value in cutoff_values.items() if code in known_codes}
     ranked_desc = sorted(cutoff_values, key=lambda code: -cutoff_values[code])
     positives = [code for code in ranked_desc if cutoff_values[code] >= 0]
@@ -1054,11 +1059,23 @@ def video_payload(db: Session, trade_date: date | None, session: str = "pm", top
 
     # 全天分钟刻度 + 全天曲线
     full = intraday_series(
-        db, trade_date, board_type=None, cutoff=None, limit=top, include_codes=include_codes, full_day=True
+        db,
+        trade_date,
+        board_type=board_type,
+        cutoff=None,
+        limit=top,
+        include_codes=include_codes,
+        full_day=True,
     )
     # 截止 11:30 / 15:00 的排行（用来定 Top 榜和人气的方向）；刻度固定全天，午盘只走到 11:30
     stopped = intraday_series(
-        db, trade_date, board_type=None, cutoff=cutoff, limit=top, include_codes=include_codes, full_day=True
+        db,
+        trade_date,
+        board_type=board_type,
+        cutoff=cutoff,
+        limit=top,
+        include_codes=include_codes,
+        full_day=True,
     )
     if not full["series"] or not stopped["series"]:
         return empty
@@ -1112,6 +1129,7 @@ def video_payload(db: Session, trade_date: date | None, session: str = "pm", top
         ],
         # 收盘版也从 09:30 开始画（全天 20s）
         "animate_from": "09:30",
+        "board_type": board_type,
     }
 
 

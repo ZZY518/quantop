@@ -9,6 +9,7 @@ import { onMounted, ref, watch } from "vue";
 import {
   configureSectorFund,
   drawVideoFrame,
+  lastValidPointIndex,
   progressForVisibleIndex,
   type RawVideoData,
 } from "@/lib/sectorFundVideo";
@@ -35,6 +36,7 @@ function render(): void {
     top: props.top ?? 10,
     session,
     tradeDate: data?.trade_date ?? "",
+    boardType: data?.board_type ?? "",
     slots: data?.slots ?? [],
     animateFrom: data?.animate_from || (session === "am" ? "09:30" : "11:30"),
     inflow: data?.inflow ?? [],
@@ -42,8 +44,8 @@ function render(): void {
     ready: Boolean(data && (data.slots?.length ?? 0) > 0),
   });
   const total = data?.slots?.length ?? 0;
-  const visibleIndex = Math.max(0, Math.min(total - 1, (props.visible || total) - 1));
-  drawVideoFrame(ctx, progressForVisibleIndex(visibleIndex));
+  const visibleIndex = Math.max(0, Math.min(total - 1, (props.visible ?? total) - 1));
+  drawVideoFrame(ctx, progressForVisibleIndex(visibleIndex, lastValidPointIndex(data)));
 }
 
 onMounted(render);

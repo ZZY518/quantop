@@ -63,7 +63,9 @@
               <td class="muted">{{ formatSize(item.size) }}</td>
               <td class="muted">{{ formatTime(item.created_at) }}</td>
               <td class="op-col">
-                <a class="link" :href="downloadUrl(item.id)">下载</a>
+                <button type="button" class="link" :disabled="downloadingId === item.id" @click="downloadOne(item)">
+                  {{ downloadingId === item.id ? "下载中…" : "下载" }}
+                </button>
                 <button class="link danger-text" @click="removeOne(item.id)">删除</button>
               </td>
             </tr>
@@ -100,11 +102,11 @@ const kind = ref("");
 const loading = ref(true);
 const error = ref("");
 const message = ref("");
+const downloadingId = ref<number | null>(null);
 
 const tabs = [
   { value: "", label: "全部" },
   { value: "ranking", label: "榜单" },
-  { value: "text", label: "心法" },
   { value: "inst", label: "机构" },
   { value: "stock", label: "个股" },
   { value: "sectorfund", label: "板块资金" },
@@ -138,6 +140,33 @@ function downloadUrl(id: number) {
   return `${base}/video/library/${id}/download`;
 }
 
+async function downloadOne(item: LibraryItem) {
+  if (downloadingId.value !== null) return;
+  downloadingId.value = item.id;
+  error.value = "";
+  message.value = "正在准备下载…";
+  try {
+    const response = await fetch(downloadUrl(item.id));
+    if (!response.ok) throw new Error(`下载失败（${response.status}）`);
+    const blob = await response.blob();
+    if (blob.size === 0) throw new Error("视频文件为空");
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = item.filename || `video_${item.id}.mp4`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    message.value = `已开始下载：${item.filename}`;
+  } catch (err) {
+    message.value = "";
+    error.value = err instanceof Error ? err.message : "下载失败";
+  } finally {
+    downloadingId.value = null;
+  }
+}
+
 async function downloadZip() {
   if (selected.value.length === 0) return;
   const base = import.meta.env.VITE_API_BASE || "/api";
@@ -159,8 +188,10 @@ async function downloadZip() {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
     link.download = `videos_${stamp}.zip`;
+    document.body.appendChild(link);
     link.click();
-    URL.revokeObjectURL(link.href);
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 1500);
     message.value = `已打包 ${selected.value.length} 条视频`;
   } catch (err) {
     error.value = err instanceof Error ? err.message : "打包失败";

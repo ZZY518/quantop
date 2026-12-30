@@ -34,6 +34,7 @@
         <label class="field">
           <span>时长(秒)</span>
           <select v-model.number="seconds">
+            <option :value="10">10</option>
             <option :value="12">12</option>
             <option :value="15">15</option>
             <option :value="20">20</option>
@@ -42,9 +43,9 @@
         <label class="field">
           <span>版式</span>
           <select v-model="style">
+            <option value="light">板块资金同款（浅色）</option>
             <option value="dark">深色高级</option>
             <option value="focus">抖音强化</option>
-            <option value="light">浅色简洁</option>
           </select>
         </label>
         <label class="field">
@@ -124,9 +125,9 @@ type Row = { name: string; symbol: string; net: number; pct: number };
 const buyText = ref("领先股份,2.61,10.0\n恒运昌,2.10,8.89\n托伦斯,1.59,1.96\n冰山冷热,1.04,9.98\n荣联科技,0.72,1.5");
 const sellText = ref("拓维信息,-1.42,-10.0\n九安医疗,-1.07,10.0\n东信和平,-0.80,10.0\n天源迪科,-0.57,-15.8\n开润股份,-0.38,15.53");
 const asOf = ref(new Date().toISOString().slice(0, 10));
-const seconds = ref(15);
+const seconds = ref(10);
 const music = ref("");
-const style = ref("dark");
+const style = ref("light");
 const tracks = ref<string[]>([]);
 const loading = ref(false);
 const creating = ref(false);

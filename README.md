@@ -100,6 +100,11 @@ python run.py --scheduler
 
 默认不自动启动调度器。
 
+定时任务与外部推送均为显式开启：
+
+- 启动后端时传 `--scheduler`，或设置 `QUANTOP_SCHEDULER_ENABLED=true`，才会加载每日调度任务。
+- 自动微信推送还需分别设置 `QUANTOP_SECTOR_FUND_PUSH=true`（成片）或 `QUANTOP_CARD_PUSH=true`（图文卡）；默认关闭。
+
 ## 执行同步任务
 
 可在 Swagger 中调试，也可使用 curl：

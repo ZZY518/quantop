@@ -1070,8 +1070,9 @@ function downloadCover() {
 async function copyCaption() {
   const currentMetrics = metrics.value;
   if (!currentMetrics || !selectedStock.value) return;
+  const holdUntil = formatCurrentYearMonthCN();
   const caption = [
-    `假如${formatYearMonthCN(currentMetrics.buyDate)}买入${formatCapitalShort(currentMetrics.initialCapital)} ${selectedStock.value.name}，一直持有到现在：`,
+    `假如${formatYearMonthCN(currentMetrics.buyDate)}买入${formatCapitalShort(currentMetrics.initialCapital)} ${selectedStock.value.name}，一直持有到${holdUntil}：`,
     `累计收益 ${formatSignedPct(currentMetrics.totalReturnPct)}`,
     `年化收益 ${formatSignedPct(currentMetrics.annualReturnPct)}`,
     `最大回撤 ${formatSignedPct(currentMetrics.maxDrawdownPct)}`,
@@ -1291,7 +1292,7 @@ function drawHeader(ctx: CanvasRenderingContext2D, metrics: HoldMetrics, theme: 
 
   ctx.fillStyle = theme.text;
   ctx.font = '700 44px "Microsoft YaHei", Arial, sans-serif';
-  ctx.fillText("一直持有到现在，会怎样？", 82, 294);
+  ctx.fillText(`一直持有到${formatCurrentYearMonthCN()}，会怎样？`, 82, 294);
 
   // 右上角标签，例如「创月新高」，给自媒体当标题钩子
   if (badge.value) {
@@ -1738,6 +1739,11 @@ function formatDateCN(value: string) {
 function formatYearMonthCN(value: string) {
   const [year, month] = value.split("-");
   return `${year}年${Number(month)}月`;
+}
+
+function formatCurrentYearMonthCN() {
+  const now = new Date();
+  return `${now.getFullYear()}年${now.getMonth() + 1}月`;
 }
 
 function formatCapitalShort(value: number) {
