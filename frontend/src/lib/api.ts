@@ -376,6 +376,44 @@ export type Ma5PullbackBacktest = {
   recent_trades: Ma5PullbackTrade[];
 };
 
+export type Ma5WatchStatus = "pending" | "stale_signal" | "waiting" | "triggered" | "invalidated" | "below_watch" | "no_quote";
+
+export type Ma5WatchItem = {
+  symbol: string;
+  name: string;
+  signal_date: string;
+  amount_rank: number | null;
+  hot_rank: number | null;
+  signal_close: number | null;
+  ma5: number | null;
+  ma20: number | null;
+  trigger_price: number | null;
+  invalidate_price: number | null;
+  price: number | null;
+  pct_chg: number | null;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  prev_close: number | null;
+  quote_time: string | null;
+  quote_date: string | null;
+  status: Ma5WatchStatus;
+  distance_pct: number | null;
+};
+
+export type Ma5Watchlist = {
+  generated_at: string;
+  signal_date: string | null;
+  candidate_count: number;
+  quote_time: string | null;
+  quote_date: string | null;
+  quote_error: string | null;
+  amount_limit?: number;
+  hot_limit?: number;
+  counts: Record<Ma5WatchStatus, number>;
+  items: Ma5WatchItem[];
+};
+
 export type DataSourceSettings = {
   current: string;
   options: string[];

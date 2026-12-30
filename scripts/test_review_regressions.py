@@ -25,6 +25,7 @@ from app.models.sync_log import SyncTaskLog  # noqa: E402
 from app.schemas.scheduler_config import SchedulerConfigCreate, SchedulerConfigUpdate  # noqa: E402
 from app.services.sync_service import DailySyncResult, SyncService  # noqa: E402
 from app.services import sector_fund_flow_service as sector_service  # noqa: E402
+from app.services import price_watch_service as watch_service  # noqa: E402
 
 
 class ClearLogsRegressionTest(unittest.TestCase):
@@ -125,6 +126,57 @@ class SectorFundManualRefreshTest(unittest.TestCase):
         hot.assert_not_called()
         self.assertEqual(result["hot_status"], "skipped")
         self.assertEqual(result["hot_count"], 0)
+
+
+class PriceWatchlistRegressionTest(unittest.TestCase):
+    class FakeQuotes:
+        def get_quotes(self, symbols):
+            stamp = "2026-12-31 10:00:00"
+            return {
+                "000001.SZ": {"price": 105.0, "low": 102.0, "high": 106.0, "stamp": stamp, "pct_chg": 1.0},
+                "000002.SZ": {"price": 102.0, "low": 99.0, "high": 105.0, "stamp": stamp, "pct_chg": 2.0},
+                "000003.SZ": {"price": 85.0, "low": 84.0, "high": 88.0, "stamp": stamp, "pct_chg": -5.0},
+                "000004.SZ": {"price": 98.0, "low": 97.0, "high": 99.0, "stamp": stamp, "pct_chg": -1.0},
+                "000006.SZ": {"price": 100.0, "low": 99.0, "high": 101.0, "stamp": "2026-12-30 15:00:00", "pct_chg": 0.0},
+            }
+
+    def test_states_only_trigger_after_signal_date_and_respect_price_range(self) -> None:
+        candidates = [
+            {"symbol": f"00000{i}.SZ", "name": f"样本{i}", "trade_date": "2026-12-30", "ma5": 100.0, "ma20": 90.0}
+            for i in range(1, 7)
+        ]
+        with patch.object(watch_service, "list_hot_trend_candidates", return_value=candidates):
+            result = watch_service.build_price_watchlist(object(), quote_client=self.FakeQuotes())
+
+        statuses = {item["symbol"]: item["status"] for item in result["items"]}
+        self.assertEqual(
+            statuses,
+            {
+                "000001.SZ": "waiting",
+                "000002.SZ": "triggered",
+                "000003.SZ": "invalidated",
+                "000004.SZ": "below_watch",
+                "000005.SZ": "no_quote",
+                "000006.SZ": "pending",
+            },
+        )
+        self.assertEqual(
+            result["counts"],
+            {"pending": 1, "stale_signal": 0, "waiting": 1, "triggered": 1, "invalidated": 1, "below_watch": 1, "no_quote": 1},
+        )
+        by_symbol = {item["symbol"]: item for item in result["items"]}
+        self.assertAlmostEqual(by_symbol["000002.SZ"]["distance_pct"], 2.0)
+        self.assertEqual(by_symbol["000002.SZ"]["trigger_price"], 100.0)
+        self.assertEqual(by_symbol["000003.SZ"]["invalidate_price"], 90.0)
+        self.assertEqual(result["signal_date"], "2026-12-30")
+        self.assertEqual(result["candidate_count"], 6)
+
+    def test_old_signal_pool_is_not_used_to_judge_a_later_session(self) -> None:
+        candidate = {"symbol": "000002.SZ", "name": "样本2", "trade_date": "2026-12-29", "ma5": 100.0, "ma20": 90.0}
+        with patch.object(watch_service, "list_hot_trend_candidates", return_value=[candidate]):
+            result = watch_service.build_price_watchlist(object(), quote_client=self.FakeQuotes())
+        self.assertEqual(result["items"][0]["status"], "stale_signal")
+        self.assertEqual(result["counts"]["stale_signal"], 1)
 
 
 if __name__ == "__main__":

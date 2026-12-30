@@ -292,6 +292,21 @@ def get_hot_trend_scored_candidates(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@router.get("/market/ma5-pullback/watchlist")
+def get_ma5_price_watchlist(
+    amount_limit: int = Query(default=100, ge=20, le=500),
+    hot_limit: int = Query(default=100, ge=20, le=300),
+    db: Session = Depends(get_db),
+):
+    """价格盯盘候选池：最新收盘候选 + 次一交易日盘中 MA5/MA20 触达状态。"""
+    from app.services.price_watch_service import build_price_watchlist
+
+    try:
+        return build_price_watchlist(db, amount_limit=amount_limit, hot_limit=hot_limit)
+    except DataSourceUnavailable as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @router.get("/market/ma5-pullback-backtest")
 def get_ma5_pullback_backtest(
     amount_limit: int = Query(default=100, ge=1, le=500),
